@@ -1,5 +1,7 @@
 <div align="center">
 
+<img width="2027" height="1080" alt="banner" src="https://github.com/user-attachments/assets/b06c047b-6764-4a95-b277-f4ff4b9d3c7b" />
+
 # Mellper
 
 **Голосовой десктоп-маскот с мемами, Shimeji-физикой и ИИ-агентом, который реально управляет компьютером.**
