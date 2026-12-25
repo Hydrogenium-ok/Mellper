@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Виртуальные окружения
+.venv/
+venv/
+env/
+
+# Сборка PyInstaller
+build/
+dist/
+*.spec
+*.manifest
+
+# Личные настройки и API-ключи (шаблон — config.example.json)
+config.json
+
+# Исходники и нарезанные видео/аудио (оставляем только videos/.gitkeep)
+raw_videos/
+videos/*.mp4
+videos/*.mp3
+videos/*.webm
+videos/*.mov
+videos/*.avi
+videos/*.mkv
+videos/*.wav
+!videos/.gitkeep
+
+# ОС и редакторы
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

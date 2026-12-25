@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Mellper.exe (Windows)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pillow
+
+      - name: Build Mellper.exe
+        shell: pwsh
+        run: |
+          python -c "from PIL import Image; img = Image.open('assets/mascot.png').convert('RGBA'); img.save('build_icon.ico', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+          pyinstaller --noconfirm --clean --onefile --windowed --name Mellper `
+            --icon build_icon.ico `
+            --add-data "assets;assets" `
+            --add-data "memes.json;." `
+            --add-data "config.example.json;." `
+            --collect-all soundfile `
+            --hidden-import sounddevice `
+            --hidden-import speech_recognition `
+            main.py
+          if (-not (Test-Path "dist/Mellper.exe")) { throw "Mellper.exe не собран" }
+          Get-Item dist/Mellper.exe | Select-Object Name, Length
+
+      - name: Upload Mellper.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mellper.exe
+          path: dist/Mellper.exe
+          if-no-files-found: error
+
+  build-macos:
+    name: Build Mellper.dmg (macOS)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build Mellper.app and Mellper.dmg
+        run: |
+          set -euo pipefail
+          pyinstaller --noconfirm --clean --windowed --name Mellper \
+            --icon assets/mascot.png \
+            --add-data "assets:assets" \
+            --add-data "memes.json:." \
+            --add-data "config.example.json:." \
+            --collect-all soundfile \
+            --hidden-import sounddevice \
+            --hidden-import speech_recognition \
+            main.py
+          test -d dist/Mellper.app
+          # Ad-hoc подпись, чтобы macOS меньше ругалась на неподписанный бандл.
+          codesign --force --deep --sign - dist/Mellper.app || true
+          rm -rf dist/dmg && mkdir -p dist/dmg
+          cp -R dist/Mellper.app dist/dmg/
+          ln -sfn /Applications dist/dmg/Applications
+          hdiutil create -volname "Mellper" -srcfolder dist/dmg -ov -format UDZO dist/Mellper.dmg
+          ls -lh dist/Mellper.dmg
+
+      - name: Upload Mellper.dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mellper.dmg
+          path: dist/Mellper.dmg
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create release and attach binaries
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/Mellper.exe
+            artifacts/Mellper.dmg
+          generate_release_notes: true
+          fail_on_unmatched_files: true

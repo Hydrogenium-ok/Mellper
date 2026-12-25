@@ -1,0 +1,23 @@
+{
+  "wake_phrase": "мелстрой",
+  "idle_timeout_sec": 60,
+  "similarity_threshold": 0.28,
+  "video_scale": 0.2,
+  "walk_speed": 80.0,
+  "safe_mode": false,
+  "greeting_video": "videos/25.mp4",
+  "greeting_text": "Большущий вам приветик! Суета на месте, я на связи",
+  "llm_mode": "local",
+  "local_url": "http://localhost:11434/v1",
+  "local_model": "qwen3-16k:latest",
+  "cloud_url": "https://api.deepseek.com/v1",
+  "cloud_api_key": "",
+  "cloud_model": "deepseek-chat",
+  "free_url": "https://text.pollinations.ai/openai",
+  "free_model": "gpt-4o-mini",
+  "llm_timeout_sec": 25.0,
+  "chat_duration_sec": 2.5,
+  "search_url": "https://www.google.com/search?q={query}",
+  "agree_video": "videos/08.mp4",
+  "deny_video": "videos/05.mp4"
+}
