@@ -52,7 +52,7 @@ jobs:
 
   build-macos:
     name: Build Mellper.dmg (macOS)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -98,6 +98,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [build-windows, build-macos]
+    if: always() && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
@@ -113,4 +114,4 @@ jobs:
             artifacts/Mellper.exe
             artifacts/Mellper.dmg
           generate_release_notes: true
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false
