@@ -1,7 +1,5 @@
 <div align="center">
 
-<img src="assets/banner.png" alt="MellPer — AI Desktop Mascot & Voice Agent" width="100%" />
-
 # Mellper
 
 **Голосовой десктоп-маскот с мемами, Shimeji-физикой и ИИ-агентом, который реально управляет компьютером.**
