@@ -95,10 +95,46 @@ jobs:
           path: dist/Mellper.dmg
           if-no-files-found: error
 
+  build-linux:
+    name: Build Mellper-Linux (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libportaudio2 libxcb-cursor0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller pillow
+
+      - name: Build Mellper-Linux
+        run: |
+          set -euo pipefail
+          pyinstaller --noconfirm --clean --onefile --windowed --name Mellper-Linux --add-data "assets:assets" main.py
+          test -f dist/Mellper-Linux
+          ls -lh dist/Mellper-Linux
+
+      - name: Upload Mellper-Linux
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mellper-Linux
+          path: dist/Mellper-Linux
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
-    needs: [build-windows, build-macos]
-    if: always() && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success')
+    needs: [build-windows, build-macos, build-linux]
+    if: always() && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success' || needs.build-linux.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
@@ -113,5 +149,6 @@ jobs:
           files: |
             artifacts/Mellper.exe
             artifacts/Mellper.dmg
+            artifacts/Mellper-Linux
           generate_release_notes: true
           fail_on_unmatched_files: false
