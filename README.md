@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/mascot.png" alt="Mellper" width="180" />
+<img src="assets/banner.png" alt="MellPer — AI Desktop Mascot & Voice Agent" width="100%" />
 
 # Mellper
 
@@ -324,6 +324,7 @@ Mellper/
 ├── config.json                 # ваши настройки и API-ключи (в .gitignore)
 ├── requirements.txt
 ├── assets/
+│   ├── banner.png              # баннер для README (macOS Sequoia/Tahoe, Liquid Glass)
 │   └── mascot.png              # маскот (вшивается в сборку)
 ├── videos/
 │   ├── .gitkeep
