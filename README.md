@@ -352,6 +352,18 @@ Mellper/
 
 ---
 
+## ❤️ Support the Project / Поддержать разработку
+
+If OWP Metro Shell is useful to you, you can support its development.
+Если проект вам полезен — вы можете поддержать разработку.
+
+### 🇷🇺 ЮMoney / СБП
+
+> Переведите любую сумму по ссылке или через СБП по номеру телефона.
+
+- **ЮMoney:** [`yoomoney`](https://yoomoney.ru/to/4100119662863791)
+- **СБП:** `+7 (921) 272-51-06`
+
 <div align="center">
 <sub>Сделано с ❤️ и Catppuccin Mocha · MELLPER</sub>
 </div>
