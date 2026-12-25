@@ -365,5 +365,5 @@ If OWP Metro Shell is useful to you, you can support its development.
 - **СБП:** `+7 (921) 272-51-06`
 
 <div align="center">
-<sub>Сделано с ❤️ и Catppuccin Mocha · MELLPER</sub>
+<sub>Сделано с ❤️ и Catppuccin Mocha · Hydrogenium</sub>
 </div>
