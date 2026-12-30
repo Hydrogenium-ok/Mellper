@@ -1,0 +1,11 @@
+{
+  "id": "shocked",
+  "name": "Шок",
+  "type": "static",
+  "subtype": "png",
+  "file": "sprite.png",
+  "preview": "preview.png",
+  "source": "raw_skins/shocked.png",
+  "width": 704,
+  "height": 569
+}

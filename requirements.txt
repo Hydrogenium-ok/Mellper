@@ -5,16 +5,28 @@ PyQt6
 sounddevice
 SpeechRecognition
 soundfile
+pillow
+mss
 
 # HTTP-клиент для LLM (если нет — используется встроенный urllib)
 requests
 
-# Для режима Free (без ключа) — опционально:
-# pip install g4f
+# Навык 1: фоновый клиент Telegram и отложенные сообщения
+telethon
+
+# Навык 3: лёгкий OCR для экранного навигатора (rapidocr_onnxruntime или easyocr)
+rapidocr-onnxruntime
+
+# Необязательно:
+# pip install g4f        # режим Free без ключа
+# pip install easyocr    # альтернативный OCR (если не используется rapidocr)
+# pip install pyautogui  # прокрутка страницы в find_on_screen
+# pip install pynput     # глобальные горячие клавиши
 
 # Системные зависимости:
 #   Linux:   ffmpeg, pulseaudio-utils (paplay) или pipewire-audio-client-libraries,
-#            xdg-utils (xdg-open), терминал для Terminal=true (xdg-terminal-exec / alacritty / kitty)
+#            xdg-utils (xdg-open), grim (Wayland-скриншоты), ydotool/xdotool (курсор/скролл),
+#            терминал для Terminal=true (xdg-terminal-exec / alacritty / kitty)
 #   Windows: ffmpeg (если не установлен soundfile), звук — встроенный winsound
 #   macOS:   ffmpeg (если не установлен soundfile), звук — встроенный afplay
 # Для голоса: микрофон + интернет (Google Speech Recognition)

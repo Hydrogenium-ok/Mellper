@@ -1,0 +1,11 @@
+{
+  "id": "chicken",
+  "name": "Курочка",
+  "type": "static",
+  "subtype": "png",
+  "file": "sprite.png",
+  "preview": "preview.png",
+  "source": "raw_skins/chicken.png",
+  "width": 409,
+  "height": 610
+}

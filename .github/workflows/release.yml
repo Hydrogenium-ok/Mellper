@@ -37,8 +37,15 @@ jobs:
             --add-data "memes.json;." `
             --add-data "config.example.json;." `
             --collect-all soundfile `
+            --collect-all telethon `
+            --collect-all rapidocr_onnxruntime `
+            --collect-all onnxruntime `
+            --collect-all mss `
             --hidden-import sounddevice `
             --hidden-import speech_recognition `
+            --hidden-import telethon `
+            --hidden-import rapidocr_onnxruntime `
+            --hidden-import mss `
             main.py
           if (-not (Test-Path "dist/Mellper.exe")) { throw "Mellper.exe не собран" }
           Get-Item dist/Mellper.exe | Select-Object Name, Length
@@ -76,8 +83,15 @@ jobs:
             --add-data "memes.json:." \
             --add-data "config.example.json:." \
             --collect-all soundfile \
+            --collect-all telethon \
+            --collect-all rapidocr_onnxruntime \
+            --collect-all onnxruntime \
+            --collect-all mss \
             --hidden-import sounddevice \
             --hidden-import speech_recognition \
+            --hidden-import telethon \
+            --hidden-import rapidocr_onnxruntime \
+            --hidden-import mss \
             main.py
           test -d dist/Mellper.app
           # Ad-hoc подпись, чтобы macOS меньше ругалась на неподписанный бандл.
@@ -120,7 +134,18 @@ jobs:
       - name: Build Mellper-Linux
         run: |
           set -euo pipefail
-          pyinstaller --noconfirm --clean --onefile --windowed --name Mellper-Linux --add-data "assets:assets" main.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name Mellper-Linux \
+            --add-data "assets:assets" \
+            --add-data "memes.json:." \
+            --add-data "config.example.json:." \
+            --collect-all telethon \
+            --collect-all rapidocr_onnxruntime \
+            --collect-all onnxruntime \
+            --collect-all mss \
+            --hidden-import telethon \
+            --hidden-import rapidocr_onnxruntime \
+            --hidden-import mss \
+            main.py
           test -f dist/Mellper-Linux
           ls -lh dist/Mellper-Linux
 

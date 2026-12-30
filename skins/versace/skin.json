@@ -1,0 +1,11 @@
+{
+  "id": "versace",
+  "name": "Версаче",
+  "type": "static",
+  "subtype": "png",
+  "file": "sprite.png",
+  "preview": "preview.png",
+  "source": "raw_skins/versace.png",
+  "width": 578,
+  "height": 677
+}

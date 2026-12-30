@@ -1,0 +1,11 @@
+{
+  "id": "chekushka",
+  "name": "Чекушка",
+  "type": "static",
+  "subtype": "png",
+  "file": "sprite.png",
+  "preview": "preview.png",
+  "source": "raw_skins/chekushka.png",
+  "width": 363,
+  "height": 688
+}

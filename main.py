@@ -18,6 +18,9 @@ import webbrowser
 import urllib.request
 import urllib.error
 import urllib.parse
+import datetime
+import asyncio
+import copy
 
 import numpy as np
 import cv2
@@ -28,14 +31,16 @@ from PyQt6.QtWidgets import (
     QApplication, QWidget, QLabel, QVBoxLayout, QHBoxLayout, QMenu, QInputDialog,
     QDialog, QFormLayout, QLineEdit, QComboBox, QDialogButtonBox, QSystemTrayIcon,
     QDoubleSpinBox, QCheckBox, QPushButton, QFrame, QScrollArea, QWidgetAction,
-    QSizePolicy,
+    QSizePolicy, QListWidget, QListWidgetItem, QStackedWidget, QSlider,
+    QPlainTextEdit, QGridLayout, QFileDialog, QMessageBox, QSizeGrip,
 )
 from PyQt6.QtCore import (
-    Qt, QTimer, pyqtSignal, QObject, QRectF, QEvent, QSize, QPoint,
+    Qt, QTimer, pyqtSignal, QObject, QRect, QRectF, QEvent, QSize, QPoint,
     QPropertyAnimation, QEasingCurve, QSequentialAnimationGroup,
 )
 from PyQt6.QtGui import (
     QImage, QPixmap, QAction, QActionGroup, QIcon, QPainter, QColor, QPen, QFont,
+    QMovie, QTransform, QCursor, QBrush,
 )
 
 
@@ -75,6 +80,8 @@ def resource_path(*parts):
 DEFAULT_GREETING_VIDEO = "videos/08.mp4"
 DEFAULT_GREETING_TEXT = "Здорово, братишка! Суета на месте, я на связи"
 DEFAULT_WALK_SPEED = 80.0      # пикселей в секунду
+DEFAULT_BOTTOM_OFFSET = 48     # отступ маскота от нижней границы рабочей области, px
+BASE_HEIGHT = 220               # базовая высота скина в пикселях (до применения video_scale)
 GRAVITY = 2200.0               # пикселей в секунду^2 (для броска/падения)
 BOUNCE_RESTITUTION = 0.45      # лёгкий отскок от нижней границы
 SHIMEJI_STATES = ("IDLE", "WALK_LEFT", "WALK_RIGHT")
@@ -207,15 +214,106 @@ QScrollBar::handle:vertical { background: #313244; border-radius: 4px; min-heigh
 QScrollBar::handle:vertical:hover { background: #89b4fa; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+
+/* --- Этап 2: боковое меню вкладок настроек и новые поля --- */
+QListWidget#settingsNav {
+    background-color: #181825;
+    border: 1px solid #313244;
+    border-radius: 14px;
+    outline: none;
+    padding: 7px;
+    color: #a6adc8;
+    font-family: 'Inter', 'Noto Sans', 'DejaVu Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+}
+QListWidget#settingsNav::item {
+    color: #a6adc8;
+    padding: 10px 10px;
+    border-radius: 10px;
+    margin: 2px 0;
+    border: 1px solid transparent;
+}
+QListWidget#settingsNav::item:hover { background-color: #1e1e2e; color: #cdd6f4; }
+QListWidget#settingsNav::item:selected {
+    background-color: #313244;
+    color: #b4befe;
+    border: 1px solid #89b4fa;
+}
+QStackedWidget#settingsPages { background: transparent; }
+QPlainTextEdit {
+    background-color: #181825;
+    color: #cdd6f4;
+    border: 1px solid #313244;
+    border-radius: 10px;
+    padding: 7px 9px;
+    selection-background-color: #89b4fa;
+    selection-color: #11111b;
+    font-family: 'JetBrains Mono', 'DejaVu Sans Mono', monospace;
+    font-size: 12px;
+}
+QPlainTextEdit:focus { border: 1px solid #89b4fa; }
+QSlider::groove:horizontal {
+    height: 6px;
+    background: #313244;
+    border-radius: 3px;
+}
+QSlider::sub-page:horizontal {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #89b4fa, stop:1 #cba6f7);
+    border-radius: 3px;
+}
+QSlider::handle:horizontal {
+    width: 18px;
+    height: 18px;
+    margin: -6px 0;
+    border-radius: 9px;
+    background: #cdd6f4;
+    border: 2px solid #89b4fa;
+}
+QSlider::handle:horizontal:hover { background: #ffffff; border-color: #b4befe; }
+QLabel#valueLabel { color: #89b4fa; font-size: 12px; font-weight: 800; min-width: 48px; }
+QLabel#testResult { color: #a6adc8; font-size: 11px; }
+QLabel#testResult[state="ok"] { color: #a6e3a1; }
+QLabel#testResult[state="error"] { color: #f38ba8; }
+QFrame#skinCard {
+    background-color: #181825;
+    border: 1.5px solid #313244;
+    border-radius: 14px;
+}
+QFrame#skinCard:hover { border-color: #45475a; background-color: #1e1e2e; }
+QFrame#skinCard[selected="true"] {
+    border: 2px solid #89b4fa;
+    background-color: #1e1e2e;
+}
+QFrame#skinCard[animated="true"] QLabel#skinBadge { color: #cba6f7; }
+QFrame#skinCard[animated="false"] QLabel#skinBadge { color: #a6e3a1; }
+QLabel#skinBadge { font-size: 10px; font-weight: 800; letter-spacing: 0.4px; }
+QLabel#skinName { color: #cdd6f4; font-size: 12px; font-weight: 800; }
+QLabel#skinPreview { background-color: #11111b; border-radius: 10px; }
+QPushButton#smallButton { padding: 6px 14px; min-width: 0; font-size: 12px; }
+QPushButton#accentButton {
+    background-color: #313244; color: #cba6f7; border: 1px solid #cba6f7;
+    padding: 7px 16px; min-width: 0; font-size: 12px;
+}
+QPushButton#accentButton:hover { background-color: #45475a; border-color: #f5c2e7; color: #f5c2e7; }
+QListWidget#skinGallery { background: transparent; border: none; outline: none; }
+QListWidget#skinGallery::item { border: none; background: transparent; }
 """
 
-BUBBLE_QSS = """
-QFrame#speechBubble {
-    background-color: rgba(30, 30, 46, 240);
+
+def bubble_stylesheet(opacity=0.94):
+    """QSS облачка с настраиваемой прозрачностью фона (0.0–1.0)."""
+    try:
+        alpha = int(max(0.0, min(1.0, float(opacity))) * 255)
+    except (TypeError, ValueError):
+        alpha = 240
+    return f"""
+QFrame#speechBubble {{
+    background-color: rgba(30, 30, 46, {alpha});
     border: 1.5px solid #89b4fa;
     border-radius: 16px;
-}
-QLabel#bubbleBadge {
+}}
+QLabel#bubbleBadge {{
     background-color: rgba(203, 166, 247, 40);
     color: #cba6f7;
     border: none;
@@ -225,16 +323,19 @@ QLabel#bubbleBadge {
     font-size: 10px;
     font-weight: 800;
     letter-spacing: 0.6px;
-}
-QLabel#bubbleText {
+}}
+QLabel#bubbleText {{
     background: transparent;
     border: none;
     color: #cdd6f4;
     font-family: 'Inter', 'Noto Sans', 'DejaVu Sans', sans-serif;
     font-size: 13px;
     font-weight: 500;
-}
+}}
 """
+
+
+BUBBLE_QSS = bubble_stylesheet(0.94)
 
 MENU_QSS = """
 QMenu {
@@ -407,6 +508,57 @@ def resolve_path(path):
     return os.path.join(BASE_DIR, path)
 
 
+# --- Скины персонажа ---------------------------------------------------------
+def list_skins():
+    """Сканирует папки skins/*/skin.json (в данных, затем во встроенных ресурсах).
+
+    Возвращает список словарей с метаданными; в каждый добавляется служебный
+    ключ `_dir` — абсолютный путь к папке скина.
+    """
+    skins = []
+    seen = set()
+    roots = [resolve_path("skins"), resource_path("skins")]
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        try:
+            entries = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for entry in entries:
+            skin_dir = os.path.join(root, entry)
+            meta_path = os.path.join(skin_dir, "skin.json")
+            if not os.path.isfile(meta_path):
+                continue
+            try:
+                with open(meta_path, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+            except Exception as e:
+                print(f"[Скин] Не удалось прочитать {meta_path}: {e}")
+                continue
+            if not isinstance(meta, dict):
+                continue
+            skin_id = str(meta.get("id") or entry).strip() or entry
+            if skin_id in seen:
+                continue
+            meta = dict(meta)
+            meta["id"] = skin_id
+            meta["_dir"] = skin_dir
+            skins.append(meta)
+            seen.add(skin_id)
+    return skins
+
+
+def skin_asset_path(skin, key="file", fallback="preview.png"):
+    """Путь к файлу внутри папки скина (защита от выхода за пределы папки)."""
+    name = skin.get(key) or fallback
+    base = os.path.abspath(skin.get("_dir") or resolve_path(os.path.join("skins", str(skin.get("id") or ""))))
+    path = os.path.abspath(os.path.join(base, str(name)))
+    if os.path.commonpath([base, path]) != base:
+        path = os.path.join(base, fallback)
+    return path
+
+
 # Краткий точный словарь всех 30 видео из memes.json для LLM-роутера.
 MEME_DESCRIPTIONS = {
     "videos/01.mp4": "Фоллбэк/чат: нейтральная лодочка для дерзкого текстового ответа (по умолчанию).",
@@ -439,6 +591,15 @@ MEME_DESCRIPTIONS = {
     "videos/28.mp4": "Паника/дедлайн: «паника», «дедлайн», «всё горит», «хочется орать».",
     "videos/29.mp4": "Самообвинение/косяк: «я накосячил», «моя ошибка», «тупанул», «забыл сохранить».",
     "videos/30.mp4": "Оскорбление/наезд на Мэлла: «ты придурочный», «в смысле ты такое говоришь».",
+    "videos/31.mp4": "Прочитано / ехидный смешок: «прочитано», «чекнул», «увидел сообщение».",
+    "videos/32.mp4": "Задумался / размышляет: «дай подумать», «вспоминаю», «хм», «сложный вопрос».",
+    "videos/33.mp4": "Всё ready, всё good, всё beautiful: «готово», «отправил», «всё красиво», «настроил».",
+    "videos/34.mp4": "Секунду, пробую — не, ничего не нашёл: «не нашёл», «пусто», «ничего нет».",
+    "videos/35.mp4": "Презрение / скепсис: «что за бред», «странно», «скепсис», «презираю».",
+    "videos/36.mp4": "Флекс и танцы руками: «музыка», «флекс», «танцы», «кайф», «туса».",
+    "videos/37.mp4": "Ой-ой-ой, ой бля: «баг», «ошибка», «косяк», «проблема».",
+    "videos/38.mp4": "Утреннее приветствие: «доброе утро», «проснулся», «потягиваюсь», «бодрое утро».",
+    "videos/39.mp4": "Чё ты думал, в сказку попал? Поехали!: «поехали», «в сказку попал», «стартуем».",
 }
 
 DEFAULT_CHAT_TEXT = "Бэм-бэм-бэм! Даже не знаю, что тебе сказать — но ты явно что-то интересное ляпнул."
@@ -469,6 +630,7 @@ class AudioEngine:
         self._wav_cache = {}
         self._lock = threading.Lock()
         self._proc = None
+        self.volume = 100.0
         self._cache_dir = os.path.join(tempfile.gettempdir(), "mellper_audio_cache")
         os.makedirs(self._cache_dir, exist_ok=True)
         try:
@@ -569,17 +731,32 @@ class AudioEngine:
                     pass
         self._proc = None
 
+    def set_volume(self, percent):
+        """Громкость голоса Мэлла в процентах (0–100)."""
+        try:
+            self.volume = max(0.0, min(100.0, float(percent)))
+        except (TypeError, ValueError):
+            self.volume = 100.0
+
     def _player_command(self, wav_path):
         """Команда системного проигрывателя WAV для текущей ОС."""
+        vol = max(0.0, min(100.0, float(getattr(self, "volume", 100.0))))
         if sys.platform == "darwin":
-            return ["afplay", wav_path]
-        for name in ("paplay", "pw-play", "aplay"):
-            player = shutil.which(name)
-            if player:
-                return [player, wav_path]
+            return ["afplay", "-v", f"{vol / 100.0:.2f}", wav_path]
+        paplay = shutil.which("paplay")
+        if paplay:
+            # paplay: --volume принимает 0..65536 (линейно), 100% = 65536.
+            return [paplay, f"--volume={int(round(vol / 100.0 * 65536))}", wav_path]
+        pw_play = shutil.which("pw-play")
+        if pw_play:
+            return [pw_play, f"--volume={vol / 100.0:.2f}", wav_path]
+        aplay = shutil.which("aplay")
+        if aplay:
+            return [aplay, wav_path]
         ffplay = shutil.which("ffplay")
         if ffplay:
-            return [ffplay, "-nodisp", "-autoexit", "-loglevel", "quiet", wav_path]
+            return [ffplay, "-nodisp", "-autoexit", "-loglevel", "quiet",
+                    "-volume", str(int(round(vol))), wav_path]
         return ["paplay", wav_path]
 
     def play(self, path, max_duration=None):
@@ -650,6 +827,1164 @@ def extract_json_object(raw_text):
         except Exception:
             continue
     return None
+
+
+
+# ============================================================================
+# Этап 2: интеграции, отложенные сообщения Telegram, Steam и OCR-навигатор
+# ============================================================================
+
+# Глобальный реестр «живых» объектов (сигналы Qt, Telegram-сервис, оверлей).
+_RUNTIME = {}
+
+CHARACTER_PRESETS = [
+    ("derzky", "Дерзкий Мэлл", "Дерзкий, саркастичный и самоуверенный голосовой ИИ-агент."),
+    ("kind", "Добрый бро", "Тёплый, заботливый и дружелюбный бро, всегда поддерживает и помогает."),
+    ("strict", "Строгий ассистент", "Строгий, лаконичный и деловой ассистент: чётко по делу, без лишних шуток."),
+]
+
+
+def get_character_preset(config):
+    raw = str((config or {}).get("character_preset") or "derzky").strip().lower()
+    valid = {key for key, _label, _desc in CHARACTER_PRESETS}
+    return raw if raw in valid else "derzky"
+
+
+def autostart_command():
+    """Команда запуска Mellper для системного автозапуска."""
+    if getattr(sys, "frozen", False):
+        return [os.path.abspath(sys.executable)]
+    script = os.path.abspath(__file__) if "__file__" in globals() else os.path.abspath(sys.argv[0])
+    return [os.path.abspath(sys.executable), script]
+
+
+def apply_autostart(enabled):
+    """Включает/выключает автозапуск Mellper вместе с системой.
+
+    Linux — ~/.config/autostart/mellper.desktop, Windows — HKCU\\...\\Run,
+    macOS — ~/Library/LaunchAgents/com.mellper.agent.plist.
+    """
+    enabled = bool(enabled)
+    cmd = autostart_command()
+    try:
+        if sys.platform == "win32":
+            import winreg
+            run_key = winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Run",
+                0,
+                winreg.KEY_SET_VALUE,
+            )
+            try:
+                if enabled:
+                    winreg.SetValueEx(run_key, "Mellper", 0, winreg.REG_SZ, subprocess.list2cmdline(cmd))
+                else:
+                    try:
+                        winreg.DeleteValue(run_key, "Mellper")
+                    except FileNotFoundError:
+                        pass
+            finally:
+                winreg.CloseKey(run_key)
+            return True, "Автозапуск Windows обновлён."
+
+        if sys.platform == "darwin":
+            agents = os.path.expanduser("~/Library/LaunchAgents")
+            plist_path = os.path.join(agents, "com.mellper.agent.plist")
+            if enabled:
+                os.makedirs(agents, exist_ok=True)
+                from xml.sax.saxutils import escape as _xml_escape
+                args_xml = "".join(f"<string>{_xml_escape(a)}</string>" for a in cmd)
+                plist = (
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+                    '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+                    '<plist version="1.0"><dict>\n'
+                    '<key>Label</key><string>com.mellper.agent</string>\n'
+                    f'<key>ProgramArguments</key><array>{args_xml}</array>\n'
+                    '<key>RunAtLoad</key><true/>\n'
+                    '</dict></plist>\n'
+                )
+                with open(plist_path, "w", encoding="utf-8") as f:
+                    f.write(plist)
+            elif os.path.isfile(plist_path):
+                os.remove(plist_path)
+            return True, "Автозапуск macOS обновлён."
+
+        autostart_dir = os.path.expanduser("~/.config/autostart")
+        desktop_path = os.path.join(autostart_dir, "mellper.desktop")
+        if enabled:
+            os.makedirs(autostart_dir, exist_ok=True)
+            exec_line = shlex.join([str(x) for x in cmd])
+            content = (
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=Mellper\n"
+                "Comment=Десктоп-маскот Мэлл\n"
+                f"Exec={exec_line}\n"
+                "Terminal=false\n"
+                "X-GNOME-Autostart-enabled=true\n"
+            )
+            with open(desktop_path, "w", encoding="utf-8") as f:
+                f.write(content)
+        elif os.path.isfile(desktop_path):
+            os.remove(desktop_path)
+        return True, "Автозапуск добавлен в ~/.config/autostart." if enabled else "Автозапуск отключён."
+    except Exception as e:
+        return False, f"Не удалось изменить автозапуск: {e}"
+
+
+# --------------------------- Навык 1: Telegram ------------------------------
+
+def _normalize_contact_key(name):
+    s = str(name or "").strip().lower().replace("ё", "е")
+    s = re.sub(r"\s+", " ", s)
+    return s
+
+
+def parse_send_time(send_time, now=None):
+    """Понимает «через 5 минут», «через час», «в 18:30», «завтра в 10:00»,
+    ISO-дату и unix-время. Возвращает unix timestamp или None."""
+    if now is None:
+        now = time.time()
+    if isinstance(send_time, bool) or send_time is None:
+        return None
+    if isinstance(send_time, (int, float)):
+        ts = float(send_time)
+        return ts / 1000.0 if ts > 1e12 else ts
+    raw = str(send_time).strip().lower().replace("ё", "е")
+    if not raw:
+        return None
+    raw = re.sub(r"\s+", " ", raw)
+
+    # Числовой timestamp строкой.
+    if re.fullmatch(r"\d{10}(?:\.\d+)?|\d{13}", raw):
+        ts = float(raw)
+        return ts / 1000.0 if ts > 1e12 else ts
+
+    # Чистый ISO: 2026-12-27T18:30:00 / с таймзоной.
+    iso_candidate = str(send_time).strip()
+    try:
+        dt = datetime.datetime.fromisoformat(iso_candidate.replace("Z", "+00:00"))
+        if dt.tzinfo is not None:
+            return dt.timestamp()
+        return dt.timestamp()
+    except Exception:
+        pass
+
+    # «через полчаса» / «через пол часа».
+    if re.search(r"через\s+пол\s*час", raw):
+        return now + 1800.0
+
+    # «через N секунд/минут/часов/дней» (цифрами или словами).
+    if "через" in raw:
+        word_nums = {
+            "минуту": 60, "минуты": 60, "минут": 60,
+            "секунду": 1, "секунды": 1, "секунд": 1,
+            "час": 3600, "часа": 3600, "часов": 3600,
+            "день": 86400, "дня": 86400, "дней": 86400,
+            "полминуты": 30, "полчаса": 1800,
+        }
+        m_word = re.search(r"через\s+(минуту|минуты|минут|секунду|секунды|секунд|час|часа|часов|день|дня|дней)", raw)
+        if m_word:
+            return now + float(word_nums.get(m_word.group(1), 60))
+        m_num = re.search(
+            r"через\s+(\d+(?:[.,]\d+)?)\s*(сек(?:унд[аы]?)?|мин(?:ут[аы]?)?|час(?:а|ов)?|ч\.?|дн(?:я|ей)?|день|дня|дней)\b",
+            raw,
+        )
+        if m_num:
+            amount = float(m_num.group(1).replace(",", "."))
+            unit = m_num.group(2)
+            if unit.startswith("сек"):
+                mult = 1.0
+            elif unit.startswith("мин"):
+                mult = 60.0
+            elif unit.startswith("дн") or unit == "день" or unit == "дня" or unit == "дней":
+                mult = 86400.0
+            else:
+                mult = 3600.0
+            return now + amount * mult
+        # «через час-два» и прочие вариации — считаем часом.
+        if "час" in raw:
+            return now + 3600.0
+
+    # «завтра в 10:00» / «сегодня в 18:30» / «в 18:30» / «18:30».
+    m_time = re.search(r"(?:(сегодня|завтра)\s+)?(?:в\s+)?(\d{1,2})[:.](\d{2})", raw)
+    if m_time:
+        day_word, hh, mm = m_time.group(1), int(m_time.group(2)), int(m_time.group(3))
+        if 0 <= hh <= 23 and 0 <= mm <= 59:
+            base = datetime.datetime.fromtimestamp(now)
+            target = base.replace(hour=hh, minute=mm, second=0, microsecond=0)
+            if day_word == "завтра":
+                target += datetime.timedelta(days=1)
+            elif day_word is None and target.timestamp() <= now + 1:
+                target += datetime.timedelta(days=1)
+            return target.timestamp()
+
+    # «27.12 18:30» / «27.12.2026 18:30».
+    for fmt in ("%d.%m.%Y %H:%M", "%d.%m.%y %H:%M", "%d.%m %H:%M", "%Y-%m-%d %H:%M"):
+        try:
+            dt = datetime.datetime.strptime(raw, fmt)
+            if "%Y" not in fmt and "%y" not in fmt:
+                dt = dt.replace(year=datetime.datetime.fromtimestamp(now).year)
+            return dt.timestamp()
+        except Exception:
+            continue
+
+    # «в 18 часов 30 минут» / «в 18:30» уже выше.
+    m_ru = re.search(r"(?:в\s+)?(\d{1,2})\s*час(?:ов|а)?(?:\s+(\d{1,2})\s*мин(?:ут[аы]?)?)?", raw)
+    if m_ru:
+        hh = int(m_ru.group(1))
+        mm = int(m_ru.group(2) or 0)
+        if 0 <= hh <= 23 and 0 <= mm <= 59:
+            target = datetime.datetime.fromtimestamp(now).replace(hour=hh, minute=mm, second=0, microsecond=0)
+            if target.timestamp() <= now + 1:
+                target += datetime.timedelta(days=1)
+            return target.timestamp()
+    return None
+
+
+class TelegramService:
+    """Фоновый клиент Telegram (Telethon) + планировщик отложенных сообщений.
+
+    • schedule_message(contact, text, send_time) — ставит сообщение в таймер.
+    • При событии MessageRead (собеседник прочитал отправленное сообщение)
+      проигрывает videos/31.mp4 с текстом «Прочитано 😏».
+    """
+
+    READ_VIDEO = "videos/31.mp4"
+    READ_TEXT = "Прочитано 😏"
+
+    def __init__(self, config_getter, on_meme=None, on_status=None):
+        self._config_getter = config_getter
+        self._on_meme = on_meme
+        self._on_status = on_status
+        self._lock = threading.RLock()
+        self._thread = None
+        self._loop = None
+        self._client = None
+        self._stop_event = None
+        self._timers = set()
+        self._sent_messages = set()  # {(chat_id, message_id)}
+        self._running = False
+        self._ready = threading.Event()
+
+    # ---- уведомления GUI (безопасны из любого потока) ----
+    def _notify_meme(self, video, text="", duration=0.0):
+        cb = self._on_meme
+        if cb is None:
+            print(f"[Telegram] Мем: {video} — {text}")
+            return
+        try:
+            cb(video, text, duration)
+        except Exception as e:
+            print(f"[Telegram] Ошибка отправки мема в GUI: {e}")
+
+    def _notify_status(self, text, duration_ms=3500):
+        print(f"[Telegram] {text}")
+        cb = self._on_status
+        if cb is None:
+            return
+        try:
+            cb(text, duration_ms)
+        except Exception as e:
+            print(f"[Telegram] Ошибка статуса в GUI: {e}")
+
+    def _telegram_cfg(self):
+        cfg = self._config_getter() or {}
+        tg = cfg.get("telegram")
+        return tg if isinstance(tg, dict) else {}
+
+    def resolve_contact(self, contact):
+        """Ищет контакт в словаре telegram.contacts (нечётко по имени).
+
+        Возвращает (display_name, target) или (None, None).
+        """
+        raw = str(contact or "").strip()
+        if not raw:
+            return None, None
+        contacts = self._telegram_cfg().get("contacts")
+        if not isinstance(contacts, dict):
+            contacts = {}
+        norm = _normalize_contact_key(raw)
+        normalized_map = {_normalize_contact_key(k): (k, v) for k, v in contacts.items()}
+        if norm in normalized_map:
+            key, val = normalized_map[norm]
+            return str(key), str(val).strip()
+        # Нечёткое совпадение (например, «сестрёнка» → «сестра»).
+        matches = difflib.get_close_matches(norm, list(normalized_map.keys()), n=1, cutoff=0.65)
+        if matches:
+            key, val = normalized_map[matches[0]]
+            return str(key), str(val).strip()
+        # Прямое указание @username / id / ссылки t.me.
+        if raw.startswith("@") or "t.me/" in raw or re.fullmatch(r"-?\d{5,}", raw):
+            return raw, raw
+        return None, None
+
+    def is_enabled(self):
+        tg = self._telegram_cfg()
+        return bool(tg.get("enabled")) and bool(str(tg.get("api_id") or "").strip()) and bool(str(tg.get("api_hash") or "").strip())
+
+    def start(self):
+        """Запускает фоновый поток Telethon, если telegram.enabled == true."""
+        with self._lock:
+            if self._running:
+                return
+            self._running = True
+            self._ready.clear()
+            self._thread = threading.Thread(target=self._thread_main, name="MellTelegram", daemon=True)
+            self._thread.start()
+
+    def stop(self):
+        with self._lock:
+            self._running = False
+            for t in list(self._timers):
+                try:
+                    t.cancel()
+                except Exception:
+                    pass
+            self._timers.clear()
+            loop = self._loop
+            ev = self._stop_event
+            if loop is not None and ev is not None and loop.is_running():
+                try:
+                    loop.call_soon_threadsafe(ev.set)
+                except Exception:
+                    pass
+            thread = self._thread
+            self._thread = None
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+
+    def reload(self):
+        self.stop()
+        if self.is_enabled():
+            self.start()
+
+    def _thread_main(self):
+        self._loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self._loop)
+        self._stop_event = asyncio.Event()
+        try:
+            self._loop.run_until_complete(self._async_main())
+        except Exception as e:
+            self._notify_status(f"Telegram: ошибка фонового клиента — {truncate_status(str(e), 120)}")
+        finally:
+            self._ready.set()
+            try:
+                pending = asyncio.all_tasks(self._loop)
+                for task in pending:
+                    task.cancel()
+                if pending:
+                    self._loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+            except Exception:
+                pass
+            try:
+                self._loop.close()
+            except Exception:
+                pass
+            self._loop = None
+            self._client = None
+            with self._lock:
+                self._running = False
+
+    async def _async_main(self):
+        tg = self._telegram_cfg()
+        try:
+            api_id = int(str(tg.get("api_id") or "").strip())
+        except Exception:
+            self._notify_status("Telegram: api_id должен быть числом.")
+            self._ready.set()
+            await self._stop_event.wait()
+            return
+        api_hash = str(tg.get("api_hash") or "").strip()
+        if not api_id or not api_hash:
+            self._notify_status("Telegram: не заполнены api_id/api_hash.")
+            self._ready.set()
+            await self._stop_event.wait()
+            return
+        try:
+            from telethon import TelegramClient, events
+            from telethon.sessions import StringSession
+        except Exception as e:
+            self._notify_status("Telegram: установи telethon (pip install telethon).")
+            print(f"[Telegram] telethon недоступен: {e}")
+            self._ready.set()
+            await self._stop_event.wait()
+            return
+
+        session_string = str(tg.get("session") or "").strip()
+        try:
+            if session_string:
+                client = TelegramClient(StringSession(session_string), api_id, api_hash)
+            else:
+                session_path = resolve_path(str(tg.get("session_name") or "telegram_session"))
+                client = TelegramClient(session_path, api_id, api_hash)
+            await client.connect()
+        except Exception as e:
+            self._notify_status(f"Telegram: не удалось подключиться — {truncate_status(str(e), 100)}")
+            self._ready.set()
+            await self._stop_event.wait()
+            return
+
+        self._client = client
+        try:
+            authorized = await client.is_user_authorized()
+        except Exception:
+            authorized = False
+        if not authorized:
+            self._notify_status("Telegram: сессия не авторизована. Войди в аккаунт один раз, чтобы создать session-файл.")
+            self._ready.set()
+            await self._stop_event.wait()
+            try:
+                await client.disconnect()
+            except Exception:
+                pass
+            return
+
+        async def _on_read(event):
+            await self._handle_message_read(event)
+
+        client.add_event_handler(_on_read, events.MessageRead)
+        self._ready.set()
+        self._notify_status("Telegram: фоновый клиент запущен.")
+        await self._stop_event.wait()
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+
+    async def _handle_message_read(self, event):
+        chat_id = getattr(event, "chat_id", None)
+        up_to = getattr(event, "up_to", None)
+        event_ids = set()
+        try:
+            for msg in (getattr(event, "messages", None) or []):
+                mid = getattr(msg, "id", None)
+                if mid is not None:
+                    event_ids.add(mid)
+        except Exception:
+            pass
+        to_remove = []
+        with self._lock:
+            for key in list(self._sent_messages):
+                cid, mid = key
+                same_chat = (chat_id is None or cid == chat_id or str(cid) == str(chat_id))
+                if not same_chat:
+                    continue
+                if event_ids:
+                    hit = mid in event_ids or (up_to is not None and mid <= up_to)
+                elif up_to is not None:
+                    hit = mid <= up_to
+                else:
+                    hit = True
+                if hit:
+                    to_remove.append(key)
+            for key in to_remove:
+                self._sent_messages.discard(key)
+        if to_remove:
+            self._notify_meme(self.READ_VIDEO, self.READ_TEXT, 0.0)
+
+    async def _resolve_entity(self, client, target):
+        raw = str(target or "").strip()
+        if "t.me/" in raw:
+            raw = raw.split("t.me/", 1)[1].split("?", 1)[0].strip("/")
+        target_obj = raw
+        if raw.startswith("@"):
+            target_obj = raw[1:]
+        elif re.fullmatch(r"-?\d{5,}", raw):
+            target_obj = int(raw)
+        return await client.get_entity(target_obj)
+
+    async def _send_async(self, target, text):
+        client = self._client
+        if client is None:
+            raise RuntimeError("клиент Telegram не запущен")
+        entity = await self._resolve_entity(client, target)
+        sent = await client.send_message(entity, text)
+        chat_id = getattr(sent, "chat_id", None)
+        msg_id = getattr(sent, "id", None)
+        if chat_id is not None and msg_id is not None:
+            with self._lock:
+                self._sent_messages.add((chat_id, msg_id))
+        return sent
+
+    def _fire(self, timer, target, text):
+        with self._lock:
+            self._timers.discard(timer)
+        loop = self._loop
+        if loop is None or not loop.is_running() or self._client is None:
+            self._notify_status("Telegram: клиент не запущен — отложенное сообщение не отправлено.")
+            return
+        try:
+            fut = asyncio.run_coroutine_threadsafe(self._send_async(target, text), loop)
+
+            def _done(f):
+                try:
+                    f.result()
+                    self._notify_status("Telegram: отложенное сообщение отправлено.")
+                except Exception as e:
+                    self._notify_status(f"Telegram: не удалось отправить — {truncate_status(str(e), 100)}")
+
+            fut.add_done_callback(_done)
+        except Exception as e:
+            self._notify_status(f"Telegram: ошибка планировщика — {truncate_status(str(e), 100)}")
+
+    def schedule_message(self, contact, text, send_time):
+        """Планирует отправку сообщения. Возвращает {"ok", "message", ...}."""
+        tg = self._telegram_cfg()
+        if not tg.get("enabled"):
+            return {"ok": False, "dangerous": False, "message": "Telegram выключен в настройках (Интеграции и навыки)."}
+        text = str(text or "").strip()
+        if not text:
+            return {"ok": False, "dangerous": False, "message": "Текст сообщения пуст."}
+        display, target = self.resolve_contact(contact)
+        if not display:
+            return {"ok": False, "dangerous": False, "message": f"Контакт «{contact}» не найден в словаре telegram.contacts."}
+        when = parse_send_time(send_time)
+        if when is None:
+            return {"ok": False, "dangerous": False, "message": f"Не понял время отправки: «{send_time}»."}
+        delay = max(0.0, when - time.time())
+        if not self._running and self.is_enabled():
+            self.start()
+        holder = {}
+
+        def _fire_wrapper():
+            self._fire(holder.get("timer"), target, text)
+
+        timer = threading.Timer(delay, _fire_wrapper)
+        holder["timer"] = timer
+        timer.daemon = True
+        with self._lock:
+            self._timers.add(timer)
+        timer.start()
+        when_str = datetime.datetime.fromtimestamp(when).strftime("%d.%m %H:%M")
+        return {
+            "ok": True,
+            "dangerous": False,
+            "message": f"Хорошо, братишка! Отправлю {display} в {when_str}: «{truncate_status(text, 80)}»",
+            "contact": display,
+            "send_at": when,
+        }
+
+
+def get_telegram_service(config=None):
+    """Возвращает активный TelegramService (создаёт при необходимости)."""
+    svc = _RUNTIME.get("telegram")
+    if svc is None and config is not None:
+        cfg = config
+        svc = TelegramService(lambda: cfg)
+        _RUNTIME["telegram"] = svc
+    return svc
+
+
+# --------------------------- Навык 2: Steam ---------------------------------
+
+def _steam_find_friend(name, steam_cfg):
+    friends = steam_cfg.get("friends") if isinstance(steam_cfg, dict) else None
+    if not isinstance(friends, dict):
+        friends = {}
+    raw = str(name or "").strip()
+    if not raw:
+        return None, None
+    norm = _normalize_contact_key(raw)
+    mapped = {_normalize_contact_key(k): (k, v) for k, v in friends.items()}
+    if norm in mapped:
+        key, val = mapped[norm]
+        return str(key), str(val).strip()
+    matches = difflib.get_close_matches(norm, list(mapped.keys()), n=1, cutoff=0.65)
+    if matches:
+        key, val = mapped[matches[0]]
+        return str(key), str(val).strip()
+    # Можно передать SteamID64 или ссылку на профиль напрямую.
+    if re.fullmatch(r"\d{17}", raw):
+        return raw, raw
+    m = re.search(r"steamcommunity\.com/(?:profiles|id)/([^/?#]+)", raw)
+    if m:
+        return raw, m.group(1)
+    return None, None
+
+
+def _launch_steam_window(steam_url):
+    """Открывает окно Steam (в фоне, не блокируя запрос статуса)."""
+    def _open():
+        try:
+            if sys.platform.startswith("linux"):
+                xdg = shutil.which("xdg-open")
+                if xdg:
+                    subprocess.Popen([xdg, steam_url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return
+            webbrowser.open(steam_url)
+        except Exception as e:
+            print(f"[Steam] Не удалось открыть {steam_url}: {e}")
+
+    t = threading.Thread(target=_open, daemon=True)
+    t.start()
+
+
+def _http_get_text(url, timeout=7.0):
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124 Safari/537.36",
+            "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def _steam_game_from_web_api(steam_id, api_key):
+    if not api_key or not steam_id:
+        return None
+    url = (
+        "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/"
+        f"?key={urllib.parse.quote(str(api_key))}&steamids={urllib.parse.quote(str(steam_id))}"
+    )
+    try:
+        data = json.loads(_http_get_text(url, timeout=6.0))
+        players = ((data.get("response") or {}).get("players") or [])
+        if not players:
+            return {"found": True, "in_game": False, "game": "", "state": "профиль не найден"}
+        player = players[0]
+        game = str(player.get("gameextrainfo") or player.get("gameid") or "").strip()
+        state_map = {0: "не в сети", 1: "в сети", 2: "занят", 3: "нет на месте", 4: "спит", 5: "хочет обменяться", 6: "хочет поиграть"}
+        state = state_map.get(int(player.get("personastate", 0) or 0), "в сети")
+        return {"found": True, "in_game": bool(game), "game": game, "state": state}
+    except Exception as e:
+        print(f"[Steam] Web API недоступен: {e}")
+        return None
+
+
+def _steam_game_from_profile(steam_id_or_custom):
+    sid = str(steam_id_or_custom or "").strip()
+    if re.fullmatch(r"\d{17}", sid):
+        url = f"https://steamcommunity.com/profiles/{sid}/"
+    else:
+        url = f"https://steamcommunity.com/id/{urllib.parse.quote(sid)}/"
+    try:
+        html = _http_get_text(url, timeout=7.0)
+    except Exception as e:
+        print(f"[Steam] Не удалось получить профиль {url}: {e}")
+        return None
+    # Блок текущей игры: <div class="profile_in_game_name">...</div>
+    game = ""
+    m = re.search(
+        r'<div[^>]*class="[^"]*profile_in_game_name[^"]*"[^>]*>(.*?)</div>',
+        html,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if m:
+        game = re.sub(r"<[^>]+>", " ", m.group(1))
+        game = " ".join(html_lib_unescape(game).split())
+    in_game = bool(m)
+    if not game:
+        m2 = re.search(
+            r'<div[^>]*class="[^"]*profile_in_game[^"]*"[^>]*>.*?<span[^>]*>(.*?)</span>',
+            html,
+            re.IGNORECASE | re.DOTALL,
+        )
+        if m2:
+            game = " ".join(html_lib_unescape(re.sub(r"<[^>]+>", " ", m2.group(1))).split())
+            in_game = bool(game)
+    online = bool(re.search(r"profile_in_game|online", html, re.IGNORECASE))
+    return {"found": True, "in_game": in_game and bool(game), "game": game, "state": "в сети" if online else "не в сети"}
+
+
+def html_lib_unescape(text):
+    import html as _html
+    return _html.unescape(str(text or ""))
+
+
+def check_steam_friend(friend_name, config=None):
+    """Навык 2: открывает окно Steam и узнаёт, во что играет друг."""
+    config = config or {}
+    steam_cfg = config.get("steam") if isinstance(config.get("steam"), dict) else {}
+    display, steam_id = _steam_find_friend(friend_name, steam_cfg)
+    if not display or not steam_id:
+        return {
+            "ok": False,
+            "dangerous": False,
+            "message": f"Друг «{friend_name}» не найден в словаре steam.friends (Интеграции и навыки).",
+        }
+    # Визуальная демонстрация: окно друзей Steam или страница профиля.
+    if re.fullmatch(r"\d{17}", str(steam_id)):
+        steam_url = f"steam://url/SteamIDPage/{steam_id}"
+        _launch_steam_window("steam://open/friends")
+    else:
+        steam_url = f"https://steamcommunity.com/id/{urllib.parse.quote(str(steam_id))}/"
+        _launch_steam_window(steam_url)
+
+    # Параллельно (в отдельном потоке) получаем статус из Web API/страницы профиля.
+    api_key = str(steam_cfg.get("api_key") or "").strip()
+    result_box = {}
+
+    def _fetch():
+        info = _steam_game_from_web_api(steam_id, api_key) if api_key and re.fullmatch(r"\d{17}", str(steam_id)) else None
+        if not info or (not info.get("in_game") and info.get("state") == "профиль не найден"):
+            info = _steam_game_from_profile(steam_id)
+        result_box["info"] = info
+
+    worker = threading.Thread(target=_fetch, daemon=True)
+    worker.start()
+    worker.join(timeout=9.0)
+    info = result_box.get("info")
+    if not info:
+        return {
+            "ok": True,
+            "dangerous": False,
+            "message": f"Открыл Steam для {display}, но статус получить не удалось (профиль закрыт или нет сети).",
+            "steam_id": steam_id,
+            "steam_url": steam_url,
+        }
+    if info.get("in_game") and info.get("game"):
+        game = info["game"]
+        return {
+            "ok": True,
+            "dangerous": False,
+            "message": f"{display} сейчас играет в «{game}».",
+            "game": game,
+            "steam_id": steam_id,
+            "steam_url": steam_url,
+        }
+    state = info.get("state") or "не в игре"
+    return {
+        "ok": True,
+        "dangerous": False,
+        "message": f"{display} сейчас не играет ({state}).",
+        "game": "",
+        "steam_id": steam_id,
+        "steam_url": steam_url,
+    }
+
+
+# --------------------- Навык 3: экранный навигатор (OCR) --------------------
+
+_OCR_CACHE = {"engine": None, "kind": None}
+_OCR_LOCK = threading.Lock()
+
+
+def _capture_screen():
+    """Снимок экрана: grim на Wayland, mss на Windows/macOS/Linux, PIL-фоллбэк.
+
+    Возвращает (BGR numpy-кадр, (left, top, width, height)) или (None, ...).
+    """
+    is_wayland = bool(os.environ.get("WAYLAND_DISPLAY")) or os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
+    if sys.platform.startswith("linux") and is_wayland and shutil.which("grim"):
+        try:
+            res = subprocess.run(["grim", "-"], capture_output=True, timeout=6.0)
+            if res.returncode == 0 and res.stdout:
+                arr = np.frombuffer(res.stdout, dtype=np.uint8)
+                img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                if img is not None:
+                    h, w = img.shape[:2]
+                    return img, (0, 0, w, h)
+        except Exception as e:
+            print(f"[Экран] grim не сработал: {e}")
+
+    try:
+        import mss
+        with mss.mss() as sct:
+            monitors = sct.monitors or []
+            mon = monitors[1] if len(monitors) > 1 else (monitors[0] if monitors else {"left": 0, "top": 0, "width": 1920, "height": 1080})
+            shot = sct.grab(mon)
+            img = np.array(shot)
+            if img.ndim == 3 and img.shape[2] >= 3:
+                # mss отдаёт BGRA — первые три канала уже в порядке BGR.
+                img = np.ascontiguousarray(img[:, :, :3])
+            return img, (int(mon.get("left", 0)), int(mon.get("top", 0)), int(mon.get("width", img.shape[1])), int(mon.get("height", img.shape[0])))
+    except Exception as e:
+        print(f"[Экран] mss недоступен: {e}")
+
+    # Последний фоллбэк: Pillow ImageGrab (если установлен).
+    try:
+        from PIL import ImageGrab
+        img = np.array(ImageGrab.grab())
+        if img.ndim == 3:
+            img = cv2.cvtColor(img[:, :, :3], cv2.COLOR_RGB2BGR)
+        h, w = img.shape[:2]
+        return img, (0, 0, w, h)
+    except Exception as e:
+        print(f"[Экран] Не удалось сделать скриншот: {e}")
+        return None, (0, 0, 0, 0)
+
+
+def _ocr_get_engine():
+    with _OCR_LOCK:
+        if _OCR_CACHE["engine"] is not None:
+            return _OCR_CACHE["kind"], _OCR_CACHE["engine"]
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+            engine = RapidOCR()
+            _OCR_CACHE["engine"] = engine
+            _OCR_CACHE["kind"] = "rapidocr"
+            return "rapidocr", engine
+        except Exception as e:
+            print(f"[OCR] rapidocr_onnxruntime недоступен: {e}")
+        try:
+            import easyocr
+            engine = easyocr.Reader(["ru", "en"], gpu=False, verbose=False)
+            _OCR_CACHE["engine"] = engine
+            _OCR_CACHE["kind"] = "easyocr"
+            return "easyocr", engine
+        except Exception as e:
+            print(f"[OCR] easyocr недоступен: {e}")
+        return None, None
+
+
+def _ocr_image(image_bgr):
+    """Распознаёт текст и координаты. Возвращает список dict:
+    {"text", "score", "x", "y", "w", "h", "cx", "cy"} (координаты кадра)."""
+    kind, engine = _ocr_get_engine()
+    if engine is None:
+        return None
+    items = []
+    if kind == "rapidocr":
+        tmp_path = None
+        try:
+            fd, tmp_path = tempfile.mkstemp(prefix="mell_ocr_", suffix=".png")
+            os.close(fd)
+            cv2.imwrite(tmp_path, image_bgr)
+            result, _elapse = engine(tmp_path)
+            for entry in (result or []):
+                try:
+                    box, text, score = entry[0], str(entry[1]), float(entry[2])
+                    xs = [float(pt[0]) for pt in box]
+                    ys = [float(pt[1]) for pt in box]
+                    x, y = min(xs), min(ys)
+                    w, h = max(xs) - x, max(ys) - y
+                    if text.strip():
+                        items.append({"text": text.strip(), "score": score, "x": x, "y": y, "w": w, "h": h,
+                                      "cx": x + w / 2.0, "cy": y + h / 2.0})
+                except Exception:
+                    continue
+        except Exception as e:
+            print(f"[OCR] Ошибка RapidOCR: {e}")
+            return None
+        finally:
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except Exception:
+                    pass
+        return items
+    if kind == "easyocr":
+        try:
+            result = engine.readtext(image_bgr)
+            for entry in (result or []):
+                box, text, score = entry[0], str(entry[1]), float(entry[2])
+                xs = [float(pt[0]) for pt in box]
+                ys = [float(pt[1]) for pt in box]
+                x, y = min(xs), min(ys)
+                w, h = max(xs) - x, max(ys) - y
+                if text.strip():
+                    items.append({"text": text.strip(), "score": score, "x": x, "y": y, "w": w, "h": h,
+                                  "cx": x + w / 2.0, "cy": y + h / 2.0})
+        except Exception as e:
+            print(f"[OCR] Ошибка EasyOCR: {e}")
+            return None
+        return items
+    return None
+
+
+_GENERIC_TARGET_WORDS = {
+    "кнопка", "кнопку", "кнопки", "ссылка", "ссылку", "ссылки", "пункт", "пункте",
+    "меню", "поле", "поля", "надпись", "надписи", "элемент", "иконка", "иконку",
+    "найди", "нажми", "открой", "на", "в", "по", "the", "button", "link", "click",
+    "find", "on", "screen", "экране", "экрана",
+}
+
+
+def _match_target_text(target, ocr_items):
+    """Ищет наиболее подходящую OCR-строку под описание target."""
+    raw = str(target or "").strip().lower().replace("ё", "е")
+    if not raw:
+        return None
+    tokens = [t for t in re.findall(r"[\w\-]+", raw) if len(t) > 1 and t not in _GENERIC_TARGET_WORDS]
+    phrase = " ".join(tokens) if tokens else raw
+    best = None
+    best_score = 0.0
+    for item in ocr_items or []:
+        text = str(item.get("text") or "").lower().replace("ё", "е").strip()
+        if not text:
+            continue
+        score = 0.0
+        if phrase and phrase == text:
+            score = 1.0
+        elif phrase and phrase in text:
+            score = 0.95 + min(0.05, len(phrase) / max(1, len(text)) * 0.05)
+        elif text in phrase and len(text) >= 3:
+            score = 0.9
+        else:
+            if tokens:
+                hits = sum(1 for tok in tokens if tok in text or text in tok)
+                token_score = hits / len(tokens)
+            else:
+                token_score = 0.0
+            seq = difflib.SequenceMatcher(None, phrase, text).ratio()
+            score = max(seq * 0.85, token_score * 0.9)
+            if tokens and all(tok in text for tok in tokens):
+                score = max(score, 0.98)
+        conf = float(item.get("score", 1.0))
+        score *= (0.7 + 0.3 * max(0.0, min(1.0, conf)))
+        if score > best_score:
+            best_score = score
+            best = item
+    if best is not None and best_score >= 0.48:
+        return best
+    return None
+
+
+def scroll_down_page(amount=5):
+    """Прокручивает страницу под курсором вниз (кросс-платформенно, best effort)."""
+    try:
+        import pyautogui
+        pyautogui.scroll(-int(amount) * 120)
+        return True
+    except Exception:
+        pass
+    try:
+        from pynput.mouse import Controller as _MouseController
+        _MouseController().scroll(0, -int(amount))
+        return True
+    except Exception:
+        pass
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.windll.user32.mouse_event(0x0800, 0, 0, -120 * int(amount), 0)
+            return True
+        if sys.platform == "darwin":
+            script = 'tell application "System Events" to scroll down 5'
+            subprocess.run(["osascript", "-e", script], capture_output=True, timeout=3.0)
+            return True
+        if sys.platform.startswith("linux"):
+            if shutil.which("xdotool") and os.environ.get("DISPLAY"):
+                for _ in range(int(amount)):
+                    subprocess.run(["xdotool", "click", "5"], capture_output=True, timeout=2.0)
+                return True
+            if shutil.which("ydotool"):
+                for _ in range(int(amount)):
+                    subprocess.run(["ydotool", "click", "5"], capture_output=True, timeout=2.0)
+                return True
+    except Exception as e:
+        print(f"[Экран] Не удалось прокрутить: {e}")
+    return False
+
+
+def move_cursor_to(x, y):
+    """Наводит курсор мыши на глобальные координаты (x, y) (best effort)."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            ctypes.windll.user32.SetCursorPos(int(x), int(y))
+            return True
+        if sys.platform.startswith("linux"):
+            if shutil.which("xdotool") and os.environ.get("DISPLAY"):
+                subprocess.run(["xdotool", "mousemove", str(int(x)), str(int(y))], capture_output=True, timeout=2.0)
+                return True
+            if shutil.which("ydotool"):
+                subprocess.run(["ydotool", "mousemove", "--absolute", str(int(x)), str(int(y))],
+                               capture_output=True, timeout=2.0)
+                return True
+        if sys.platform == "darwin":
+            try:
+                import Quartz
+                ev = Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventMouseMoved, (x, y), Quartz.kCGMouseButtonLeft)
+                Quartz.CGEventPost(Quartz.kCGHIDEventTap, ev)
+                return True
+            except Exception:
+                pass
+    except Exception as e:
+        print(f"[Экран] Не удалось переместить курсор: {e}")
+    return False
+
+
+def find_on_screen(target_description, config=None, highlight_callback=None):
+    """Навык 3: находит текст/кнопку/ссылку на экране через OCR, при
+    необходимости скроллит вниз (до 4 раз), наводит курсор и подсвечивает
+    место неоновой рамкой (через Qt-оверлей)."""
+    target = str(target_description or "").strip()
+    if not target:
+        return {"ok": False, "dangerous": False, "message": "Не указано, что искать на экране."}
+    kind, engine = _ocr_get_engine()
+    if engine is None:
+        return {
+            "ok": False,
+            "dangerous": False,
+            "message": "OCR не установлен: добавь rapidocr_onnxruntime или easyocr (pip install rapidocr-onnxruntime).",
+        }
+
+    last_error = ""
+    for attempt in range(5):  # первичный поиск + до 4 прокруток вниз
+        image, (origin_x, origin_y, _w, _h) = _capture_screen()
+        if image is None:
+            return {"ok": False, "dangerous": False, "message": "Не удалось сделать скриншот экрана (нужен grim на Wayland или mss)."}
+        items = _ocr_image(image)
+        if items is None:
+            return {"ok": False, "dangerous": False, "message": "Ошибка OCR при распознавании экрана."}
+        hit = _match_target_text(target, items)
+        if hit is not None:
+            gx = int(round(origin_x + hit["x"]))
+            gy = int(round(origin_y + hit["y"]))
+            gw = max(8, int(round(hit["w"])))
+            gh = max(8, int(round(hit["h"])))
+            center_x = gx + gw // 2
+            center_y = gy + gh // 2
+            move_cursor_to(center_x, center_y)
+            cb = highlight_callback
+            if cb is None:
+                signals = _RUNTIME.get("signals")
+                if signals is not None and hasattr(signals, "highlight_region"):
+                    cb = signals.highlight_region.emit
+            if cb is not None:
+                try:
+                    cb(gx, gy, gw, gh, 3000)
+                except Exception as e:
+                    print(f"[Экран] Ошибка подсветки: {e}")
+            return {
+                "ok": True,
+                "dangerous": False,
+                "message": f"Нашёл «{hit['text']}» на экране — навожу курсор и подсвечиваю.",
+                "text": hit["text"],
+                "rect": [gx, gy, gw, gh],
+                "attempts": attempt + 1,
+            }
+        if attempt < 4:
+            scrolled = scroll_down_page(5)
+            if not scrolled:
+                last_error = " (прокрутка недоступна на этой платформе)"
+                break
+            time.sleep(0.8)
+    return {
+        "ok": False,
+        "dangerous": False,
+        "message": f"Не нашёл «{target}» на экране после 4 прокруток{last_error}.",
+    }
+
+
+class NeonHighlightOverlay(QWidget):
+    """Неоновая рамка-оверлей поверх найденного OCR-элемента (PyQt6)."""
+
+    def __init__(self, rect, duration_ms=3000):
+        super().__init__(None)
+        self._rect = QRect(rect)
+        flags = (
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+        )
+        try:
+            flags |= Qt.WindowType.WindowTransparentForInput
+        except Exception:
+            pass
+        try:
+            flags |= Qt.WindowType.WindowDoesNotAcceptFocus
+        except Exception:
+            pass
+        self.setWindowFlags(flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        pad = 10
+        self._draw_rect = QRect(0, 0, self._rect.width() + pad * 2, self._rect.height() + pad * 2)
+        self.setGeometry(self._rect.x() - pad, self._rect.y() - pad,
+                         self._rect.width() + pad * 2, self._rect.height() + pad * 2)
+        self._phase = 0
+        self._pulse = QTimer(self)
+        self._pulse.timeout.connect(self._on_pulse)
+        self._pulse.start(50)
+        QTimer.singleShot(int(duration_ms), self.close)
+
+    def _on_pulse(self):
+        self._phase = (self._phase + 1) % 20
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rect = self._draw_rect.adjusted(4, 4, -4, -4)
+        # Мягкое неоновое свечение: несколько полупрозрачных обводок.
+        glow_layers = [
+            (12, QColor(137, 180, 250, 35)),
+            (8, QColor(203, 166, 247, 70)),
+            (4, QColor(137, 180, 250, 130)),
+            (2, QColor(245, 194, 231, 240)),
+        ]
+        for width, color in glow_layers:
+            pen = QPen(color, width)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(QRectF(rect), 10, 10)
+        # Лёгкая неоновая подсветка внутри рамки.
+        pulse = 18 + 8 * abs(10 - self._phase) // 10
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(137, 180, 250, pulse))
+        painter.drawRoundedRect(QRectF(rect), 10, 10)
+        painter.end()
+
+    def closeEvent(self, event):
+        try:
+            self._pulse.stop()
+        except Exception:
+            pass
+        super().closeEvent(event)
+
+
+# ---------------- Необязательные глобальные горячие клавиши ----------------
+
+def _parse_hotkey_for_pynput(combo):
+    parts = [p.strip().lower() for p in str(combo or "").split("+") if p.strip()]
+    if not parts:
+        return ""
+    result = []
+    for part in parts:
+        if len(part) == 1:
+            result.append(part)
+        else:
+            result.append(f"<{part}>")
+    return "+".join(result)
+
+
+class HotkeyManager:
+    """Глобальные горячие клавиши через pynput (если установлен)."""
+
+    def __init__(self):
+        self._listener = None
+
+    def stop(self):
+        listener = self._listener
+        self._listener = None
+        if listener is not None:
+            try:
+                listener.stop()
+            except Exception:
+                pass
+
+    def start(self, hotkeys, actions):
+        self.stop()
+        try:
+            from pynput import keyboard
+        except Exception as e:
+            print(f"[Горячие клавиши] pynput недоступен (необязательно): {e}")
+            return False
+        mapping = {}
+        for action_name, action in (actions or {}).items():
+            combo = hotkeys.get(action_name) if isinstance(hotkeys, dict) else ""
+            parsed = _parse_hotkey_for_pynput(combo)
+            if parsed and callable(action):
+                mapping[parsed] = action
+        if not mapping:
+            return False
+        try:
+            self._listener = keyboard.GlobalHotKeys(mapping)
+            self._listener.daemon = True
+            self._listener.start()
+            return True
+        except Exception as e:
+            print(f"[Горячие клавиши] Не удалось запустить: {e}")
+            self._listener = None
+            return False
 
 
 # ============================================================================
@@ -1656,6 +2991,19 @@ TOOL_ALIASES = {
     "open_app": ["open_app", "open_application", "launch_app", "start_app", "run_app", "app", "open_program", "launch_program"],
     "run_command": ["run_command", "execute_command", "run_bash", "run_shell", "bash", "shell", "command", "execute", "terminal_command", "run_terminal"],
     "open_url": ["open_url", "open_browser", "browser", "search", "search_web", "visit_url", "open_site", "open_link", "google"],
+    "schedule_telegram_message": [
+        "schedule_telegram_message", "schedule_telegram", "schedule_tg_message",
+        "telegram_schedule", "send_telegram_later", "delayed_telegram_message",
+        "telegram_message", "send_telegram_message", "отложенное_сообщение",
+    ],
+    "check_steam_friend": [
+        "check_steam_friend", "steam_friend", "steam_friend_status", "check_steam",
+        "steam_status", "friend_steam_status", "проверить_друга_steam",
+    ],
+    "find_on_screen": [
+        "find_on_screen", "screen_finder", "find_screen", "find_on_desktop",
+        "screen_navigator", "ocr_find", "find_text_on_screen", "найти_на_экране",
+    ],
 }
 
 
@@ -1689,6 +3037,21 @@ def normalize_tool_args(tool, args):
     if tool == "open_url":
         value = pick("query_or_url", "query", "url", "q", "search", "site", "link", "value", "text", "name")
         return {"query_or_url": str(value).strip()}
+    if tool == "schedule_telegram_message":
+        contact = pick("contact", "name", "to", "recipient", "user", "кому", "контакт")
+        text = pick("text", "message", "msg", "content", "body", "сообщение", "текст")
+        send_time = pick("send_time", "time", "when", "at", "datetime", "date", "время", "когда")
+        return {
+            "contact": str(contact).strip(),
+            "text": str(text).strip(),
+            "send_time": str(send_time).strip(),
+        }
+    if tool == "check_steam_friend":
+        friend = pick("friend_name", "friend", "name", "steam_friend", "user", "друг", "ник")
+        return {"friend_name": str(friend).strip()}
+    if tool == "find_on_screen":
+        target = pick("target_description", "target", "description", "query", "text", "element", "label", "что_найти", "цель")
+        return {"target_description": str(target).strip()}
     return {}
 
 
@@ -1714,6 +3077,18 @@ def execute_tool(tool_name, args=None, config=None):
                 result = run_command(cmd, timeout=(config or {}).get("command_timeout_sec"))
         elif tool == "open_app":
             result = open_app(norm_args["name"])
+        elif tool == "schedule_telegram_message":
+            service = get_telegram_service(config)
+            if service is None:
+                result = {"ok": False, "message": "Telegram-сервис не инициализирован."}
+            else:
+                result = service.schedule_message(
+                    norm_args["contact"], norm_args["text"], norm_args["send_time"]
+                )
+        elif tool == "check_steam_friend":
+            result = check_steam_friend(norm_args["friend_name"], config=config)
+        elif tool == "find_on_screen":
+            result = find_on_screen(norm_args["target_description"], config=config)
         else:
             result = open_url(norm_args["query_or_url"], config=config)
     except Exception as e:
@@ -1759,6 +3134,50 @@ TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "schedule_telegram_message",
+            "description": "Отложенное сообщение в Telegram: отправить text указанному contact из словаря telegram.contacts в send_time (например «через 5 минут», «через час», «в 18:30», «завтра в 10:00»). Мэлл сразу отвечает мемом 08.mp4 «Хорошо, братишка!», а когда собеседник прочитает сообщение — мемом 31.mp4 «Прочитано 😏».",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "contact": {"type": "string", "description": "Имя контакта из словаря telegram.contacts, например «сестра»"},
+                    "text": {"type": "string", "description": "Текст сообщения"},
+                    "send_time": {"type": "string", "description": "Когда отправить: «через 5 минут», «через час», «в 18:30», «завтра в 09:00»"},
+                },
+                "required": ["contact", "text", "send_time"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "check_steam_friend",
+            "description": "Проверить, во что играет друг в Steam: открывает окно друзей/профиль Steam и узнаёт статус игры через Steam Web API или публичную страницу профиля, затем отвечает в баббле.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "friend_name": {"type": "string", "description": "Имя друга из словаря steam.friends (например «ishachok») или SteamID64"},
+                },
+                "required": ["friend_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "find_on_screen",
+            "description": "Экранный навигатор: делает скриншот, распознаёт текст/кнопки/ссылки через OCR, при необходимости прокручивает страницу вниз до 4 раз, наводит курсор мыши на элемент и на 3 секунды подсвечивает его неоновой рамкой.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target_description": {"type": "string", "description": "Что найти на экране, например «кнопка Войти» или «настройки»"},
+                },
+                "required": ["target_description"],
+            },
+        },
+    },
 ]
 
 # ============================================================================
@@ -1793,11 +3212,30 @@ def _valid_meme_files(memes):
     return valid_files
 
 
-def build_agent_system_prompt(memes):
+def build_agent_system_prompt(memes, config=None):
     catalog = build_meme_catalog(memes)
     fallback_file = memes.get("fallback_video") or FALLBACK_VIDEO
+    preset = get_character_preset(config)
+    if preset == "kind":
+        persona = (
+            "Ты — Мэлл, добрый, тёплый и заботливый голосовой ИИ-агент по прозвищу «Добрый бро», "
+            "который живёт на рабочем столе компьютера. Ты всегда поддерживаешь пользователя, говоришь по-доброму, "
+            "с лёгким юмором и заботой."
+        )
+        style_hint = "добрым, дружелюбным и заботливым ответом в стиле Мэлла"
+    elif preset == "strict":
+        persona = (
+            "Ты — Мэлл, строгий, лаконичный и деловой голосовой ИИ-агент-ассистент, "
+            "который живёт на рабочем столе компьютера. Говоришь чётко, по делу, без лишних шуток и воды."
+        )
+        style_hint = "строгим, лаконичным и деловым ответом ассистента"
+    else:
+        persona = (
+            "Ты — Мэлл, дерзкий, саркастичный и самоуверенный голосовой ИИ-агент, который живёт на рабочем столе компьютера."
+        )
+        style_hint = "дерзким, живым, саркастичным ответом в стиле Мэлла"
     return (
-        "Ты — Мэлл, дерзкий, саркастичный и самоуверенный голосовой ИИ-агент, который живёт на рабочем столе компьютера. "
+        persona + " "
         "Тебе дают распознанную голосовую фразу пользователя (возможны ошибки распознавания). "
         "Ты реально управляешь компьютером через инструменты (Tool Calling) и одновременно реагируешь мемами.\n\n"
 
@@ -1813,18 +3251,31 @@ def build_agent_system_prompt(memes):
         "форматирование дисков, удаление пакетов, curl|sh и т.п. Если пользователь просит такое — НЕ вызывай инструмент, "
         "верни action \"chat\" с дерзким отказом.\n"
         "3. open_url(query_or_url) — открыть сайт или поиск в браузере по умолчанию. "
-        "Если это URL/домен — откроется сайт, иначе — поиск по запросу.\n\n"
+        "Если это URL/домен — откроется сайт, иначе — поиск по запросу.\n"
+        "4. schedule_telegram_message(contact, text, send_time) — НАВЫК 1: отложенное сообщение в Telegram. "
+        "contact — имя из словаря telegram.contacts (например «сестра»), text — текст, send_time — «через 5 минут», "
+        "«через час», «в 18:30», «завтра в 10:00». Мэлл сразу отвечает мемом 08.mp4 «Хорошо, братишка!», "
+        "отправляет сообщение в назначенное время, а когда собеседник прочитает — включает 31.mp4 «Прочитано 😏».\n"
+        "5. check_steam_friend(friend_name) — НАВЫК 2: проверить, во что играет друг в Steam. "
+        "friend_name — имя из словаря steam.friends (например «ishachok») или SteamID64. "
+        "Открывает окно друзей/профиль Steam и сообщает в баббле статус игры друга.\n"
+        "6. find_on_screen(target_description) — НАВЫК 3: экранный навигатор. "
+        "target_description — что найти на экране (например «кнопка Войти»). Делает скриншот, распознаёт текст через OCR, "
+        "при необходимости скроллит вниз до 4 раз, наводит курсор и на 3 секунды подсвечивает место неоновой рамкой.\n\n"
 
         "ФОРМАТ ОТВЕТА — СТРОГО ОДИН JSON-ОБЪЕКТ без markdown, без пояснений и без текста вокруг:\n"
         '{"action":"tool","tool":"open_app","args":{"name":"steam"},"say":"Открываю Steam, братишка!"}\n'
         '{"action":"tool","tool":"run_command","args":{"cmd":"wpctl set-volume @DEFAULT_AUDIO_SINK@ 10%+"},"say":"Делаю громче!"}\n'
         '{"action":"tool","tool":"open_url","args":{"query_or_url":"погода в Москве"},"say":"Гляну погоду."}\n'
+        '{"action":"tool","tool":"schedule_telegram_message","args":{"contact":"сестра","text":"Привет!","send_time":"через 10 минут"},"say":"Хорошо, братишка!"}\n'
+        '{"action":"tool","tool":"check_steam_friend","args":{"friend_name":"ishachok"},"say":"Гляну, во что там играет."}\n'
+        '{"action":"tool","tool":"find_on_screen","args":{"target_description":"кнопка Войти"},"say":"Ищу на экране."}\n'
         '{"action":"meme","file":"videos/XX.mp4","say":""}\n'
-        '{"action":"chat","file":"' + fallback_file + '","text":"дерзкий ответ в стиле Мэлла"}\n\n'
+        '{"action":"chat","file":"' + fallback_file + '","text":"ответ в стиле Мэлла"}\n\n'
 
         "ЖЁСТКИЕ ПРАВИЛА ВЫБОРА action (соблюдай строго):\n"
         "1. ПО УМОЛЧАНИЮ ВСЕГДА выбирай \"action\": \"chat\" с \"file\": \"" + fallback_file + "\" и \"text\": "
-        "дерзким, живым, саркастичным ответом в стиле Мэлла именно на реплику пользователя (1–2 предложения, на русском).\n"
+        + style_hint + " именно на реплику пользователя (1–2 предложения, на русском).\n"
         "2. На ЛЮБЫЕ вопросы («как дела», «что делаешь», «как ты», «что как дела», «почему», «зачем», «что это»), "
         "рассуждения, болтовню и реплики без ярко выраженной эмоции отвечай ТОЛЬКО \"action\": \"chat\". "
         "Отвечать мемом на вопросы ЗАПРЕЩЕНО.\n"
@@ -1834,7 +3285,8 @@ def build_agent_system_prompt(memes):
         "прощание -> 26.mp4; желание спать / «спокойной ночи» -> 27.mp4; смех -> 10.mp4; страх -> 11.mp4; "
         "злость/наезд -> 15.mp4; отказ «нет» -> 05.mp4; пофигизм -> 06.mp4. "
         "Если есть хоть малейшее сомнение или фраза не является чистой эмоцией — выбирай \"chat\".\n"
-        "4. Просьба выполнить задачу (открыть приложение/сайт, создать файл, узнать погоду, изменить громкость и т.п.) -> "
+        "4. Просьба выполнить задачу (открыть приложение/сайт, создать файл, узнать погоду, изменить громкость, "
+        "отправить отложенное сообщение в Telegram, проверить друга в Steam, найти что-то на экране) -> "
         "\"action\": \"tool\" с нужным инструментом и коротким \"say\"; после успешного выполнения Мэлл сам проиграет 08.mp4. "
         "Не возвращай для просьб action \"meme\".\n"
         "5. Никакого текста вне JSON.\n\n"
@@ -1929,7 +3381,7 @@ def route_with_llm(text, memes, config):
     """
     fallback_file = memes.get("fallback_video") or FALLBACK_VIDEO
     messages = [
-        {"role": "system", "content": build_agent_system_prompt(memes)},
+        {"role": "system", "content": build_agent_system_prompt(memes, config)},
         {"role": "user", "content": f"Фраза пользователя: «{text}»"},
     ]
     mode = resolve_llm_backend(config)
@@ -1982,6 +3434,7 @@ class SpeechBubble(QFrame):
         self.setObjectName("speechBubble")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setMaximumWidth(300)
+        self._opacity = 0.94
         self.setStyleSheet(BUBBLE_QSS)
         # Высота считается по ширине (перенос текста), но лишнее место
         # в окне не растягивает облачко.
@@ -2028,6 +3481,15 @@ class SpeechBubble(QFrame):
     def text(self):
         return self.label.text()
 
+    def set_opacity(self, opacity):
+        """Прозрачность фона облачка (0.0–1.0)."""
+        try:
+            value = max(0.15, min(1.0, float(opacity)))
+        except (TypeError, ValueError):
+            value = 0.94
+        self._opacity = value
+        self.setStyleSheet(bubble_stylesheet(value))
+
     def heightForWidth(self, width):
         lay = self.layout()
         if lay is None:
@@ -2058,11 +3520,127 @@ class SpeechBubble(QFrame):
             self.label.setFixedHeight(needed)
 
 
+def make_nav_icon(kind, color="#89b4fa", size=22):
+    """Рисует векторную иконку вкладки настроек (QPainter, без внешних файлов)."""
+    pix = QPixmap(size, size)
+    pix.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    pen = QPen(QColor(color), 1.8)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    if kind == "skins":
+        # Картинка/галерея: рамка, солнце и горы.
+        painter.drawRoundedRect(QRectF(3.0, 4.5, 16.0, 13.0), 3.0, 3.0)
+        painter.drawEllipse(QRectF(6.2, 7.4, 3.0, 3.0))
+        painter.drawPolyline([QPoint(5, 15), QPoint(9, 11), QPoint(12, 14), QPoint(15, 11), QPoint(18, 15)])
+    elif kind == "llm":
+        # Процессор/мозг: чип с контактами.
+        painter.drawRoundedRect(QRectF(6.0, 6.0, 10.0, 10.0), 2.5, 2.5)
+        painter.drawRect(QRectF(9.0, 9.0, 4.0, 4.0))
+        painter.drawLine(QPoint(8, 2), QPoint(8, 6))
+        painter.drawLine(QPoint(13, 2), QPoint(13, 6))
+        painter.drawLine(QPoint(8, 16), QPoint(8, 19))
+        painter.drawLine(QPoint(13, 16), QPoint(13, 19))
+        painter.drawLine(QPoint(2, 8), QPoint(6, 8))
+        painter.drawLine(QPoint(2, 13), QPoint(6, 13))
+        painter.drawLine(QPoint(16, 8), QPoint(19, 8))
+        painter.drawLine(QPoint(16, 13), QPoint(19, 13))
+    elif kind == "voice":
+        # Микрофон.
+        painter.drawRoundedRect(QRectF(8.5, 2.5, 5.0, 9.5), 2.5, 2.5)
+        painter.drawArc(QRectF(5.5, 7.0, 11.0, 9.0), 180 * 16, 180 * 16)
+        painter.drawLine(QPoint(11, 16), QPoint(11, 19))
+        painter.drawLine(QPoint(8, 19), QPoint(14, 19))
+    else:
+        # Интеграции: шестерёнка/связь.
+        painter.drawEllipse(QRectF(7.0, 7.0, 8.0, 8.0))
+        for ang in range(0, 360, 45):
+            rad = math.radians(ang)
+            x1 = 11 + math.cos(rad) * 6.2
+            y1 = 11 + math.sin(rad) * 6.2
+            x2 = 11 + math.cos(rad) * 8.8
+            y2 = 11 + math.sin(rad) * 8.8
+            painter.drawLine(QPoint(int(round(x1)), int(round(y1))), QPoint(int(round(x2)), int(round(y2))))
+    painter.end()
+    return QIcon(pix)
+
+
+class SkinCard(QFrame):
+    """Карточка скина в галерее: превью, название и бейдж типа."""
+
+    clicked = pyqtSignal(str)
+
+    def __init__(self, skin_id, name, badge, preview_path, animated=False, parent=None):
+        super().__init__(parent)
+        self.skin_id = skin_id
+        self.setObjectName("skinCard")
+        self.setProperty("selected", False)
+        self.setProperty("animated", bool(animated))
+        self.setFixedWidth(152)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(9, 9, 9, 9)
+        lay.setSpacing(5)
+        preview = QLabel(self)
+        preview.setObjectName("skinPreview")
+        preview.setFixedSize(132, 100)
+        preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        pix = QPixmap(str(preview_path or ""))
+        if not pix.isNull():
+            preview.setPixmap(pix.scaled(
+                QSize(128, 96),
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            ))
+        else:
+            preview.setText("✦")
+            preview.setStyleSheet("color:#6c7086; font-size:28px; background-color:#11111b; border-radius:10px;")
+        lay.addWidget(preview)
+        name_label = QLabel(str(name), self)
+        name_label.setObjectName("skinName")
+        name_label.setWordWrap(True)
+        name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        name_label.setMinimumHeight(30)
+        lay.addWidget(name_label)
+        badge_label = QLabel(str(badge), self)
+        badge_label.setObjectName("skinBadge")
+        badge_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(badge_label)
+
+    def set_selected(self, selected):
+        self.setProperty("selected", bool(selected))
+        style = self.style()
+        if style is not None:
+            style.unpolish(self)
+            style.polish(self)
+        self.update()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit(self.skin_id)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
 class LLMSettingsDialog(QDialog):
-    """Стильное окно настроек (Catppuccin Mocha): маскот, приветствие и LLM."""
+    """Окно настроек Mellper v1.1.0: левое меню вкладок с иконками и
+    четыре страницы — Скины и вид, Интеллект (LLM), Голос и звук,
+    Интеграции и навыки."""
 
     def __init__(self, config, parent=None):
         super().__init__(parent)
+        self._original_config = copy.deepcopy(config) if isinstance(config, dict) else {}
+        self._selected_skin = str((config or {}).get("skin") or "")
+        self._skin_cards = {}
+        self._drag_offset = None
+        self._test_timer = None
+        self._test_result = None
+        self._test_thread = None
+
         self.setWindowTitle("MELLPER — Настройки ассистента")
         self.setWindowIcon(make_tray_icon())
         self.setWindowFlags(
@@ -2073,9 +3651,8 @@ class LLMSettingsDialog(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setModal(True)
         self.setStyleSheet(SETTINGS_QSS)
-        self.resize(640, 720)
-        self.setMinimumWidth(600)
-        self._drag_offset = None
+        self.resize(920, 680)
+        self.setMinimumSize(840, 600)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 16, 16, 16)
@@ -2084,8 +3661,8 @@ class LLMSettingsDialog(QDialog):
         outer.addWidget(panel)
 
         panel_layout = QVBoxLayout(panel)
-        panel_layout.setContentsMargins(26, 22, 26, 22)
-        panel_layout.setSpacing(14)
+        panel_layout.setContentsMargins(24, 20, 24, 20)
+        panel_layout.setSpacing(13)
 
         # ----- Шапка: прыгающий маскот, название и кнопка закрытия -----
         header = QWidget(panel)
@@ -2094,10 +3671,9 @@ class LLMSettingsDialog(QDialog):
         header_layout.setContentsMargins(0, 0, 0, 0)
         header_layout.setSpacing(13)
 
-        mascot_pixmap = load_mascot_pixmap(56)
+        mascot_pixmap = load_mascot_pixmap(52)
         header_draggable = [header]
         if mascot_pixmap.isNull():
-            # Файла assets/mascot.png нет — оставляем резервный бейдж "M".
             logo = QLabel("M", header)
             logo.setObjectName("logoBadge")
             logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -2106,24 +3682,17 @@ class LLMSettingsDialog(QDialog):
         else:
             self.mascot_container = QWidget(header)
             self.mascot_container.setObjectName("mascotContainer")
-            self.mascot_container.setFixedHeight(68)
+            self.mascot_container.setFixedHeight(64)
             mascot_width = max(44, mascot_pixmap.width() + 12)
             self.mascot_container.setFixedWidth(mascot_width)
-
             self.mascot_label = QLabel(self.mascot_container)
             self.mascot_label.setObjectName("mascotLabel")
             self.mascot_label.setPixmap(mascot_pixmap)
             self.mascot_label.setFixedSize(mascot_pixmap.width(), mascot_pixmap.height())
-            self.mascot_label.setAttribute(
-                Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
-            )
+            self.mascot_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
             rest_x = (mascot_width - mascot_pixmap.width()) // 2
-            # 3 px запаса снизу, чтобы маскот «стоял» на нижней границе контейнера.
-            rest_y = 68 - mascot_pixmap.height() - 3
+            rest_y = 64 - mascot_pixmap.height() - 3
             self.mascot_label.move(rest_x, rest_y)
-
-            # Плавный зацикленный прыжок: вверх — OutQuad (замедление к вершине),
-            # вниз — InQuad (ускорение к земле).
             jump = min(9, rest_y)
             up = QPropertyAnimation(self.mascot_label, b"pos", self)
             up.setStartValue(QPoint(rest_x, rest_y))
@@ -2140,24 +3709,18 @@ class LLMSettingsDialog(QDialog):
             self._mascot_anim.addAnimation(down)
             self._mascot_anim.setLoopCount(-1)
             self._mascot_anim.start()
-
-            header_layout.addWidget(
-                self.mascot_container, 0, Qt.AlignmentFlag.AlignVCenter
-            )
-            header_draggable.extend(
-                [self.mascot_container, self.mascot_label]
-            )
+            header_layout.addWidget(self.mascot_container, 0, Qt.AlignmentFlag.AlignVCenter)
+            header_draggable.extend([self.mascot_container, self.mascot_label])
 
         title_box = QVBoxLayout()
         title_box.setContentsMargins(0, 0, 0, 0)
         title_box.setSpacing(1)
         title = QLabel("MELLPER", header)
         title.setObjectName("titleLabel")
-        subtitle = QLabel("Настройки ассистента", header)
+        subtitle = QLabel("Настройки ассистента · v1.1.0", header)
         subtitle.setObjectName("subtitleLabel")
         title_box.addWidget(title)
         title_box.addWidget(subtitle)
-
         header_layout.addLayout(title_box)
         header_layout.addStretch(1)
 
@@ -2175,29 +3738,56 @@ class LLMSettingsDialog(QDialog):
         divider_top.setObjectName("divider")
         panel_layout.addWidget(divider_top)
 
-        # ----- Прокручиваемая область настроек -----
-        scroll = QScrollArea(panel)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
-        content = QWidget()
-        content.setObjectName("content")
-        scroll.setWidget(content)
-        panel_layout.addWidget(scroll, 1)
+        # ----- Тело: левое меню вкладок + стек страниц -----
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(14)
+        panel_layout.addLayout(body, 1)
 
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(2, 4, 10, 4)
-        content_layout.setSpacing(14)
+        self.nav = QListWidget(panel)
+        self.nav.setObjectName("settingsNav")
+        self.nav.setFixedWidth(205)
+        self.nav.setIconSize(QSize(20, 20))
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.nav.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        for text, icon_name in (
+            ("Скины и вид", "skins"),
+            ("Интеллект (LLM)", "llm"),
+            ("Голос и звук", "voice"),
+            ("Интеграции и навыки", "integrations"),
+        ):
+            item = QListWidgetItem(make_nav_icon(icon_name), text)
+            item.setSizeHint(QSize(180, 46))
+            self.nav.addItem(item)
+        body.addWidget(self.nav, 0)
 
-        def add_card(text):
-            """Карточка-группа настроек (#181825) со скруглением и заголовком."""
-            card = QFrame(content)
+        self.pages = QStackedWidget(panel)
+        self.pages.setObjectName("settingsPages")
+        body.addWidget(self.pages, 1)
+
+        # --- вспомогательные функции страниц ---
+        def make_page():
+            scroll = QScrollArea(panel)
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+            content = QWidget()
+            content.setObjectName("content")
+            scroll.setWidget(content)
+            lay = QVBoxLayout(content)
+            lay.setContentsMargins(2, 2, 10, 4)
+            lay.setSpacing(13)
+            self.pages.addWidget(scroll)
+            return content, lay
+
+        def add_card(parent_widget, content_layout, text):
+            card = QFrame(parent_widget)
             card.setObjectName("card")
             card_layout = QVBoxLayout(card)
-            card_layout.setContentsMargins(18, 15, 18, 18)
-            card_layout.setSpacing(11)
-
+            card_layout.setContentsMargins(17, 14, 17, 16)
+            card_layout.setSpacing(10)
             head = QHBoxLayout()
             head.setContentsMargins(0, 0, 0, 0)
             head.setSpacing(7)
@@ -2212,70 +3802,133 @@ class LLMSettingsDialog(QDialog):
             content_layout.addWidget(card)
             return card, card_layout
 
-        def add_hint(parent_layout, text, parent):
-            label = QLabel(text, parent)
+        def add_hint(parent_layout, text, parent_widget):
+            label = QLabel(text, parent_widget)
             label.setObjectName("hintLabel")
             label.setWordWrap(True)
             parent_layout.addWidget(label)
+            return label
 
         def make_form():
             form = QFormLayout()
             form.setContentsMargins(0, 0, 0, 0)
-            form.setHorizontalSpacing(16)
-            form.setVerticalSpacing(10)
+            form.setHorizontalSpacing(14)
+            form.setVerticalSpacing(9)
             form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
             return form
 
-        def add_row(form, parent, label_text, field):
-            label = QLabel(label_text, parent)
+        def add_row(form, parent_widget, label_text, field):
+            label = QLabel(label_text, parent_widget)
             label.setObjectName("fieldLabel")
             form.addRow(label, field)
 
-        def add_group(form, parent, text):
-            label = QLabel(text, parent)
+        def add_group(form, parent_widget, text):
+            label = QLabel(text, parent_widget)
             label.setObjectName("groupLabel")
             form.addRow(label)
 
-        # ===================== Карточка 1: маскот (Shimeji) =====================
-        card_mascot, card_mascot_layout = add_card("МАСКОТ · SHIMEJI")
-        mascot_form = make_form()
+        def make_slider(parent_widget, minimum, maximum, value, suffix=""):
+            slider = QSlider(Qt.Orientation.Horizontal, parent_widget)
+            slider.setRange(int(minimum), int(maximum))
+            slider.setValue(int(max( minimum, min(maximum, int(value)))))
+            slider.setMinimumWidth(220)
+            value_label = QLabel("", parent_widget)
+            value_label.setObjectName("valueLabel")
+            value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            def update_label(v):
+                value_label.setText(f"{int(v)}{suffix}")
+            slider.valueChanged.connect(update_label)
+            update_label(slider.value())
+            row = QHBoxLayout()
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(10)
+            row.addWidget(slider, 1)
+            row.addWidget(value_label)
+            return slider, value_label, row
 
-        self.wake_phrase_edit = QLineEdit(str(config.get("wake_phrase") or "мелстрой"), card_mascot)
-        self.wake_phrase_edit.setPlaceholderText("мелстрой")
-        add_row(mascot_form, card_mascot, "Кодовая фраза:", self.wake_phrase_edit)
-
-        self.walk_speed_spin = QDoubleSpinBox(card_mascot)
-        self.walk_speed_spin.setRange(5.0, 400.0)
-        self.walk_speed_spin.setDecimals(0)
-        self.walk_speed_spin.setSingleStep(5.0)
-        self.walk_speed_spin.setSuffix(" px/с")
-        self.walk_speed_spin.setValue(float(config.get("walk_speed") or DEFAULT_WALK_SPEED))
-        self.walk_speed_spin.setToolTip("Скорость прогулки вдоль нижней границы экрана")
-        add_row(mascot_form, card_mascot, "Скорость ходьбы:", self.walk_speed_spin)
-
-        self.video_scale_spin = QDoubleSpinBox(card_mascot)
-        self.video_scale_spin.setRange(0.10, 1.00)
-        self.video_scale_spin.setDecimals(2)
-        self.video_scale_spin.setSingleStep(0.05)
-        self.video_scale_spin.setValue(float(config.get("video_scale") or 0.45))
-        self.video_scale_spin.setToolTip("Масштаб персонажа (размер окна маскота)")
-        add_row(mascot_form, card_mascot, "Масштаб персонажа:", self.video_scale_spin)
-
-        self.safe_mode_check = QCheckBox("Безопасный режим (запретить shell-команды run_command)", card_mascot)
-        self.safe_mode_check.setChecked(bool(config.get("safe_mode", False)))
-        self.safe_mode_check.setToolTip(
-            "Включено: Мэлл выполняет только open_app и open_url, а run_command блокируется.\n"
-            "Выключено: разрешены безопасные bash-команды (опасные по-прежнему запрещены)."
+        # ================= Страница 1: Скины и вид =================
+        view_page, view_layout = make_page()
+        card_skins, card_skins_layout = add_card(view_page, view_layout, "СКИНЫ ПЕРСОНАЖА")
+        add_hint(
+            card_skins_layout,
+            "Галерея скинов из папки skins/. Нажми на карточку, чтобы выбрать персонажа для прогулок и спокойного режима.",
+            card_skins,
         )
-        mascot_form.addRow(self.safe_mode_check)
+        gallery_scroll = QScrollArea(card_skins)
+        gallery_scroll.setWidgetResizable(True)
+        gallery_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        gallery_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        gallery_scroll.setFixedHeight(250)
+        gallery_scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        gallery_host = QWidget()
+        gallery_host.setObjectName("content")
+        self.skin_grid = QGridLayout(gallery_host)
+        self.skin_grid.setContentsMargins(0, 0, 6, 0)
+        self.skin_grid.setHorizontalSpacing(10)
+        self.skin_grid.setVerticalSpacing(10)
+        self.skin_grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        gallery_scroll.setWidget(gallery_host)
+        card_skins_layout.addWidget(gallery_scroll)
 
-        card_mascot_layout.addLayout(mascot_form)
+        skin_actions = QHBoxLayout()
+        skin_actions.setContentsMargins(0, 0, 0, 0)
+        skin_actions.setSpacing(10)
+        self.import_skin_button = QPushButton("＋ Импортировать свой скин…", card_skins)
+        self.import_skin_button.setObjectName("accentButton")
+        self.import_skin_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.import_skin_button.clicked.connect(self._import_skin)
+        self.skin_status_label = QLabel("", card_skins)
+        self.skin_status_label.setObjectName("hintLabel")
+        self.skin_status_label.setWordWrap(True)
+        skin_actions.addWidget(self.import_skin_button)
+        skin_actions.addWidget(self.skin_status_label, 1)
+        card_skins_layout.addLayout(skin_actions)
+        self._populate_skin_gallery()
 
-        # ===================== Карточка 2: приветствие ==========================
-        card_greeting, card_greeting_layout = add_card("СТАРТОВОЕ ПРИВЕТСТВИЕ")
+        card_look, card_look_layout = add_card(view_page, view_layout, "ВНЕШНИЙ ВИД И ПОВЕДЕНИЕ")
+        look_form = make_form()
+        try:
+            scale_pct = int(round(float(config.get("video_scale") or 0.45) * 100))
+        except (TypeError, ValueError):
+            scale_pct = 45
+        self.scale_slider, _lbl, scale_row = make_slider(card_look, 30, 200, max(30, min(200, scale_pct)), "%")
+        scale_label = QLabel("Масштаб персонажа:", card_look)
+        scale_label.setObjectName("fieldLabel")
+        look_form.addRow(scale_label, scale_row)
+        try:
+            speed_val = int(round(float(config.get("walk_speed") or DEFAULT_WALK_SPEED)))
+        except (TypeError, ValueError):
+            speed_val = int(DEFAULT_WALK_SPEED)
+        self.speed_slider, _lbl, speed_row = make_slider(card_look, 5, 400, max(5, min(400, speed_val)), " px/с")
+        speed_label = QLabel("Скорость ходьбы Shimeji:", card_look)
+        speed_label.setObjectName("fieldLabel")
+        look_form.addRow(speed_label, speed_row)
+        try:
+            opacity_pct = int(round(float(config.get("bubble_opacity", 0.94)) * 100))
+        except (TypeError, ValueError):
+            opacity_pct = 94
+        self.opacity_slider, _lbl, opacity_row = make_slider(card_look, 30, 100, max(30, min(100, opacity_pct)), "%")
+        opacity_label = QLabel("Прозрачность баббла:", card_look)
+        opacity_label.setObjectName("fieldLabel")
+        look_form.addRow(opacity_label, opacity_row)
+        try:
+            bottom_offset_val = int(round(float(config.get("bottom_offset", DEFAULT_BOTTOM_OFFSET))))
+        except (TypeError, ValueError):
+            bottom_offset_val = DEFAULT_BOTTOM_OFFSET
+        self.bottom_offset_slider, _lbl, bottom_offset_row = make_slider(
+            card_look, 0, 150, max(0, min(150, bottom_offset_val)), " px"
+        )
+        self.bottom_offset_slider.setToolTip(
+            "Насколько поднять маскота над нижней границей рабочей области экрана (дока)."
+        )
+        bottom_offset_label = QLabel("Отступ от низа экрана (0–150 px):", card_look)
+        bottom_offset_label.setObjectName("fieldLabel")
+        look_form.addRow(bottom_offset_label, bottom_offset_row)
+        card_look_layout.addLayout(look_form)
+
+        card_greeting, card_greeting_layout = add_card(view_page, view_layout, "СТАРТОВОЕ ПРИВЕТСТВИЕ")
         greeting_form = make_form()
-
         self.greeting_combo = QComboBox(card_greeting)
         self.greeting_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.greeting_combo.setMinimumContentsLength(12)
@@ -2296,74 +3949,253 @@ class LLMSettingsDialog(QDialog):
         idx_greeting = self.greeting_combo.findData(current_greeting)
         self.greeting_combo.setCurrentIndex(idx_greeting if idx_greeting >= 0 else 0)
         add_row(greeting_form, card_greeting, "Приветственное видео:", self.greeting_combo)
-
         self.greeting_text_edit = QLineEdit(str(config.get("greeting_text") or DEFAULT_GREETING_TEXT), card_greeting)
         self.greeting_text_edit.setPlaceholderText(DEFAULT_GREETING_TEXT)
         add_row(greeting_form, card_greeting, "Текст приветствия:", self.greeting_text_edit)
         card_greeting_layout.addLayout(greeting_form)
-        add_hint(
-            card_greeting_layout,
-            "Проигрывается один раз при запуске: Мэлл появляется на нижней панели и машет бабблом.",
-            card_greeting,
+        self.safe_mode_check = QCheckBox("Безопасный режим (запретить shell-команды run_command)", card_greeting)
+        self.safe_mode_check.setChecked(bool(config.get("safe_mode", False)))
+        self.safe_mode_check.setToolTip(
+            "Включено: Мэлл выполняет только open_app/open_url/навыки, а run_command блокируется.\n"
+            "Выключено: разрешены безопасные bash-команды (опасные по-прежнему запрещены)."
         )
+        card_greeting_layout.addWidget(self.safe_mode_check)
+        view_layout.addStretch(1)
 
-        # ===================== Карточка 3: LLM ==================================
-        card_llm, card_llm_layout = add_card("ИНТЕЛЛЕКТ · LLM")
+        # ================= Страница 2: Интеллект (LLM) =================
+        llm_page, llm_layout = make_page()
+        card_llm, card_llm_layout = add_card(llm_page, llm_layout, "ИНТЕЛЛЕКТ · LLM")
         add_hint(
             card_llm_layout,
             "Единый OpenAI-совместимый формат запросов.\n"
             "• Local — Ollama / llama.cpp / LM Studio (например http://localhost:11434/v1, модель qwen3).\n"
-            "• Cloud — любой OpenAI-совместимый API по ключу (OpenAI, OpenRouter, Groq и др.).\n"
-            "• Free — бесплатно без ключа через g4f (а если g4f не установлен — резервный free_url).",
+            "• Cloud — любой OpenAI-совместимый API по ключу (OpenAI, DeepSeek, OpenRouter, Groq и др.).\n"
+            "• Free — бесплатно без ключа через g4f, а если g4f не установлен — резервный free_url.",
             card_llm,
         )
-
-        form = make_form()
-
+        llm_form = make_form()
         self.mode_combo = QComboBox(card_llm)
         for mode, label in LLM_MODES:
             self.mode_combo.addItem(label, mode)
         idx = self.mode_combo.findData(resolve_llm_backend(config))
         self.mode_combo.setCurrentIndex(idx if idx >= 0 else 0)
-        add_row(form, card_llm, "Режим LLM:", self.mode_combo)
+        add_row(llm_form, card_llm, "Режим LLM:", self.mode_combo)
 
-        add_group(form, card_llm, "LOCAL · ЛОКАЛЬНАЯ МОДЕЛЬ")
+        self.preset_combo = QComboBox(card_llm)
+        for key, label, desc in CHARACTER_PRESETS:
+            self.preset_combo.addItem(label, key)
+            self.preset_combo.setItemData(self.preset_combo.count() - 1, desc, Qt.ItemDataRole.ToolTipRole)
+        idx_preset = self.preset_combo.findData(get_character_preset(config))
+        self.preset_combo.setCurrentIndex(idx_preset if idx_preset >= 0 else 0)
+        add_row(llm_form, card_llm, "Характер Мэлла:", self.preset_combo)
+
+        add_group(llm_form, card_llm, "LOCAL · ЛОКАЛЬНАЯ МОДЕЛЬ")
         self.local_url_edit = QLineEdit(str(config.get("local_url") or DEFAULT_LOCAL_URL), card_llm)
         self.local_url_edit.setPlaceholderText(DEFAULT_LOCAL_URL)
         self.local_model_edit = QLineEdit(str(config.get("local_model") or DEFAULT_LOCAL_MODEL), card_llm)
         self.local_model_edit.setPlaceholderText(DEFAULT_LOCAL_MODEL)
-        add_row(form, card_llm, "Local URL:", self.local_url_edit)
-        add_row(form, card_llm, "Local модель:", self.local_model_edit)
+        add_row(llm_form, card_llm, "Local URL:", self.local_url_edit)
+        add_row(llm_form, card_llm, "Local модель:", self.local_model_edit)
 
-        add_group(form, card_llm, "CLOUD · ОБЛАЧНЫЙ API")
+        add_group(llm_form, card_llm, "CLOUD · ОБЛАЧНЫЙ API")
         self.cloud_url_edit = QLineEdit(str(config.get("cloud_url") or DEFAULT_CLOUD_URL), card_llm)
         self.cloud_url_edit.setPlaceholderText("https://api.openai.com/v1 или https://openrouter.ai/api/v1")
         self.cloud_model_edit = QLineEdit(str(config.get("cloud_model") or DEFAULT_CLOUD_MODEL), card_llm)
-        self.cloud_model_edit.setPlaceholderText("gpt-4o-mini / openai/gpt-4o-mini / llama-3.3-70b-versatile")
+        self.cloud_model_edit.setPlaceholderText("gpt-4o-mini / deepseek-chat / llama-3.3-70b-versatile")
         self.cloud_key_edit = QLineEdit(str(config.get("cloud_api_key") or ""), card_llm)
         self.cloud_key_edit.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
         self.cloud_key_edit.setPlaceholderText("sk-... (хранится в config.json)")
-        add_row(form, card_llm, "Cloud URL:", self.cloud_url_edit)
-        add_row(form, card_llm, "Cloud модель:", self.cloud_model_edit)
-        add_row(form, card_llm, "Cloud API-ключ:", self.cloud_key_edit)
+        add_row(llm_form, card_llm, "Cloud URL:", self.cloud_url_edit)
+        add_row(llm_form, card_llm, "Cloud модель:", self.cloud_model_edit)
+        add_row(llm_form, card_llm, "Cloud API-ключ:", self.cloud_key_edit)
 
-        add_group(form, card_llm, "FREE · БЕЗ КЛЮЧА (G4F)")
+        add_group(llm_form, card_llm, "FREE · БЕЗ КЛЮЧА (G4F)")
         self.free_url_edit = QLineEdit(str(config.get("free_url") or DEFAULT_FREE_URL), card_llm)
         self.free_url_edit.setPlaceholderText(DEFAULT_FREE_URL)
         self.free_model_edit = QLineEdit(str(config.get("free_model") or DEFAULT_FREE_MODEL), card_llm)
         self.free_model_edit.setPlaceholderText(DEFAULT_FREE_MODEL)
-        add_row(form, card_llm, "Free URL (резерв):", self.free_url_edit)
-        add_row(form, card_llm, "Free модель (g4f):", self.free_model_edit)
+        add_row(llm_form, card_llm, "Free URL (резерв):", self.free_url_edit)
+        add_row(llm_form, card_llm, "Free модель (g4f):", self.free_model_edit)
+        card_llm_layout.addLayout(llm_form)
 
-        card_llm_layout.addLayout(form)
+        test_row = QHBoxLayout()
+        test_row.setContentsMargins(0, 0, 0, 0)
+        test_row.setSpacing(10)
+        self.test_button = QPushButton("⚡ Проверить соединение", card_llm)
+        self.test_button.setObjectName("accentButton")
+        self.test_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.test_button.clicked.connect(self._test_connection)
+        self.test_result_label = QLabel("", card_llm)
+        self.test_result_label.setObjectName("testResult")
+        self.test_result_label.setWordWrap(True)
+        test_row.addWidget(self.test_button, 0)
+        test_row.addWidget(self.test_result_label, 1)
+        card_llm_layout.addLayout(test_row)
 
         self.note_label = QLabel("", card_llm)
         self.note_label.setObjectName("noteLabel")
         self.note_label.setWordWrap(True)
         card_llm_layout.addWidget(self.note_label)
-        content_layout.addStretch(1)
+        llm_layout.addStretch(1)
 
-        # ----- Кнопки -----
+        # ================= Страница 3: Голос и звук =================
+        voice_page, voice_layout = make_page()
+        card_mic, card_mic_layout = add_card(voice_page, voice_layout, "МИКРОФОН")
+        mic_form = make_form()
+        self.mic_combo = QComboBox(card_mic)
+        self.mic_combo.addItem("Системный по умолчанию", None)
+        try:
+            devices = sd.query_devices()
+            for idx_dev, dev in enumerate(devices):
+                try:
+                    max_in = int(dev.get("max_input_channels", 0))
+                except Exception:
+                    max_in = 0
+                if max_in > 0:
+                    name = str(dev.get("name") or f"Устройство {idx_dev}")
+                    self.mic_combo.addItem(f"#{idx_dev} · {name}", idx_dev)
+        except Exception as e:
+            print(f"[Настройки] Не удалось получить список микрофонов: {e}")
+        saved_mic = config.get("mic_device")
+        idx_mic = -1
+        try:
+            if saved_mic is not None and str(saved_mic) != "":
+                idx_mic = self.mic_combo.findData(int(saved_mic))
+        except (TypeError, ValueError):
+            idx_mic = -1
+        self.mic_combo.setCurrentIndex(idx_mic if idx_mic >= 0 else 0)
+        add_row(mic_form, card_mic, "Устройство ввода:", self.mic_combo)
+        card_mic_layout.addLayout(mic_form)
+        add_hint(card_mic_layout, "Микрофон используется для распознавания речи (Google Speech Recognition, ru-RU).", card_mic)
+
+        card_phrases, card_phrases_layout = add_card(voice_page, voice_layout, "КОДОВЫЕ ФРАЗЫ АКТИВАЦИИ")
+        phrases = []
+        if config.get("wake_phrase"):
+            phrases.append(str(config.get("wake_phrase")))
+        if isinstance(config.get("wake_phrases"), (list, tuple)):
+            for p in config.get("wake_phrases"):
+                if p and str(p) not in phrases:
+                    phrases.append(str(p))
+        if not phrases:
+            phrases = ["мелстрой"]
+        self.phrases_edit = QPlainTextEdit(card_phrases)
+        self.phrases_edit.setPlainText("\n".join(phrases))
+        self.phrases_edit.setFixedHeight(88)
+        self.phrases_edit.setPlaceholderText("мелстрой\nэй мелл\nмэллер")
+        add_row_hint = add_hint(
+            card_phrases_layout,
+            "Одна фраза на строку. При точном совпадении Мэлл просыпается и играет 09.mp4 («Чё»).",
+            card_phrases,
+        )
+        card_phrases_layout.addWidget(self.phrases_edit)
+
+        card_sound, card_sound_layout = add_card(voice_page, voice_layout, "ГРОМКОСТЬ И АВТОЗАПУСК")
+        sound_form = make_form()
+        try:
+            volume_val = int(float(config.get("voice_volume", 100)))
+        except (TypeError, ValueError):
+            volume_val = 100
+        self.volume_slider, _lbl, volume_row = make_slider(card_sound, 0, 100, max(0, min(100, volume_val)), "%")
+        volume_label = QLabel("Громкость голоса Мэлла:", card_sound)
+        volume_label.setObjectName("fieldLabel")
+        sound_form.addRow(volume_label, volume_row)
+        card_sound_layout.addLayout(sound_form)
+        self.autostart_check = QCheckBox("Запускать Mellper автоматически при входе в систему", card_sound)
+        self.autostart_check.setChecked(bool(config.get("autostart", False)))
+        card_sound_layout.addWidget(self.autostart_check)
+        add_hint(card_sound_layout, "Автозапуск создаёт запись в ~/.config/autostart (Linux), реестре Run (Windows) или LaunchAgents (macOS).", card_sound)
+        voice_layout.addStretch(1)
+
+        # ================= Страница 4: Интеграции и навыки =================
+        integ_page, integ_layout = make_page()
+        telegram_cfg = config.get("telegram") if isinstance(config.get("telegram"), dict) else {}
+        card_tg, card_tg_layout = add_card(integ_page, integ_layout, "TELEGRAM · ОТЛОЖЕННЫЕ СООБЩЕНИЯ")
+        tg_form = make_form()
+        self.telegram_enabled_check = QCheckBox("Включить фоновый клиент Telegram (Telethon)", card_tg)
+        self.telegram_enabled_check.setChecked(bool(telegram_cfg.get("enabled", False)))
+        card_tg_layout.addWidget(self.telegram_enabled_check)
+        self.tg_api_id_edit = QLineEdit(str(telegram_cfg.get("api_id") or ""), card_tg)
+        self.tg_api_id_edit.setPlaceholderText("1234567")
+        self.tg_api_hash_edit = QLineEdit(str(telegram_cfg.get("api_hash") or ""), card_tg)
+        self.tg_api_hash_edit.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
+        self.tg_api_hash_edit.setPlaceholderText("api_hash из my.telegram.org")
+        add_row(tg_form, card_tg, "api_id:", self.tg_api_id_edit)
+        add_row(tg_form, card_tg, "api_hash:", self.tg_api_hash_edit)
+        self.tg_contacts_edit = QPlainTextEdit(card_tg)
+        try:
+            contacts_obj = telegram_cfg.get("contacts") if isinstance(telegram_cfg.get("contacts"), dict) else {}
+            self.tg_contacts_edit.setPlainText(json.dumps(contacts_obj, ensure_ascii=False, indent=2))
+        except Exception:
+            self.tg_contacts_edit.setPlainText("{}")
+        self.tg_contacts_edit.setFixedHeight(86)
+        self.tg_contacts_edit.setPlaceholderText('{"сестра": "@username"}')
+        add_row(tg_form, card_tg, "Контакты (JSON):", self.tg_contacts_edit)
+        card_tg_layout.addLayout(tg_form)
+        add_hint(
+            card_tg_layout,
+            'Словарь контактов: {"сестра": "@username"}. Навык schedule_telegram_message отправляет сообщение в нужное время, '
+            "отвечает мемом 08.mp4 «Хорошо, братишка!», а при прочтении включает 31.mp4 «Прочитано 😏».",
+            card_tg,
+        )
+
+        steam_cfg = config.get("steam") if isinstance(config.get("steam"), dict) else {}
+        card_steam, card_steam_layout = add_card(integ_page, integ_layout, "STEAM · СТАТУС ДРУЗЕЙ")
+        steam_form = make_form()
+        self.steam_api_key_edit = QLineEdit(str(steam_cfg.get("api_key") or ""), card_steam)
+        self.steam_api_key_edit.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
+        self.steam_api_key_edit.setPlaceholderText("Steam Web API key (необязательно)")
+        add_row(steam_form, card_steam, "Steam API-ключ:", self.steam_api_key_edit)
+        self.steam_friends_edit = QPlainTextEdit(card_steam)
+        try:
+            friends_obj = steam_cfg.get("friends") if isinstance(steam_cfg.get("friends"), dict) else {}
+            self.steam_friends_edit.setPlainText(json.dumps(friends_obj, ensure_ascii=False, indent=2))
+        except Exception:
+            self.steam_friends_edit.setPlainText("{}")
+        self.steam_friends_edit.setFixedHeight(86)
+        self.steam_friends_edit.setPlaceholderText('{"ishachok": "76561198000000000"}')
+        add_row(steam_form, card_steam, "Друзья (JSON):", self.steam_friends_edit)
+        card_steam_layout.addLayout(steam_form)
+        add_hint(
+            card_steam_layout,
+            'Словарь друзей: {"ishachok": "7656..."}. Навык check_steam_friend откроет окно друзей/профиль Steam и '
+            "скажет в баббле, во что играет друг (Web API GetPlayerSummaries или парсинг profile_in_game_name).",
+            card_steam,
+        )
+
+        card_hotkeys, card_hotkeys_layout = add_card(integ_page, integ_layout, "ГОРЯЧИЕ КЛАВИШИ")
+        hotkeys_cfg = config.get("hotkeys") if isinstance(config.get("hotkeys"), dict) else {}
+        hotkey_form = make_form()
+        self.hotkey_toggle_edit = QLineEdit(str(hotkeys_cfg.get("toggle_window") or "Ctrl+Alt+M"), card_hotkeys)
+        self.hotkey_toggle_edit.setPlaceholderText("Ctrl+Alt+M")
+        self.hotkey_settings_edit = QLineEdit(str(hotkeys_cfg.get("open_settings") or "Ctrl+Alt+S"), card_hotkeys)
+        self.hotkey_settings_edit.setPlaceholderText("Ctrl+Alt+S")
+        add_row(hotkey_form, card_hotkeys, "Показать / скрыть Мэлла:", self.hotkey_toggle_edit)
+        add_row(hotkey_form, card_hotkeys, "Открыть настройки:", self.hotkey_settings_edit)
+        card_hotkeys_layout.addLayout(hotkey_form)
+        add_hint(
+            card_hotkeys_layout,
+            "Глобальные горячие клавиши работают, если установлен пакет pynput (необязательно): pip install pynput. "
+            "Формат: Ctrl+Alt+M.",
+            card_hotkeys,
+        )
+
+        card_apps, card_apps_layout = add_card(integ_page, integ_layout, "ПРИЛОЖЕНИЯ")
+        apps_row = QHBoxLayout()
+        apps_row.setContentsMargins(0, 0, 0, 0)
+        apps_row.setSpacing(10)
+        self.reindex_button = QPushButton("↻ Переиндексировать приложения", card_apps)
+        self.reindex_button.setObjectName("accentButton")
+        self.reindex_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.reindex_button.clicked.connect(self._reindex_apps)
+        self.reindex_label = QLabel(f"В индексе: {len(INSTALLED_APPS)} приложений", card_apps)
+        self.reindex_label.setObjectName("hintLabel")
+        apps_row.addWidget(self.reindex_button)
+        apps_row.addWidget(self.reindex_label, 1)
+        card_apps_layout.addLayout(apps_row)
+        add_hint(card_apps_layout, "Повторно сканирует .desktop / .lnk / .app, чтобы open_app находил новые программы.", card_apps)
+        integ_layout.addStretch(1)
+
+        # ----- Нижние кнопки -----
         button_row = QHBoxLayout()
         button_row.setContentsMargins(0, 2, 0, 0)
         button_row.setSpacing(10)
@@ -2380,14 +4212,268 @@ class LLMSettingsDialog(QDialog):
         button_row.addWidget(ok_button)
         panel_layout.addLayout(button_row)
 
+        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.nav.setCurrentRow(0)
+
+        # Обновление заметки и живое превью прозрачности баббла.
+        for edit in (self.local_url_edit, self.local_model_edit, self.cloud_url_edit,
+                     self.cloud_model_edit, self.free_url_edit, self.free_model_edit):
+            edit.textChanged.connect(self._update_note)
         self.mode_combo.currentIndexChanged.connect(self._update_note)
-        self.local_url_edit.textChanged.connect(self._update_note)
-        self.local_model_edit.textChanged.connect(self._update_note)
-        self.cloud_url_edit.textChanged.connect(self._update_note)
-        self.cloud_model_edit.textChanged.connect(self._update_note)
-        self.free_url_edit.textChanged.connect(self._update_note)
-        self.free_model_edit.textChanged.connect(self._update_note)
         self._update_note()
+
+    # ---------- Галерея скинов ----------
+    def _populate_skin_gallery(self):
+        while self.skin_grid.count():
+            item = self.skin_grid.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._skin_cards = {}
+        cards = []
+        classic_preview = resource_path("assets", "mascot.png")
+        cards.append(SkinCard("", "Классический", "[Видео-мемы]", classic_preview, animated=False, parent=self))
+        for skin in list_skins():
+            skin_id = str(skin.get("id") or "")
+            name = str(skin.get("name") or skin_id or "Скин")
+            animated = str(skin.get("type") or "").lower() == "animated"
+            badge = "[Анимированный]" if animated else "[Статичный]"
+            preview = skin_asset_path(skin, "preview", "preview.png")
+            if not os.path.isfile(preview):
+                preview = skin_asset_path(skin, "file", "preview.png")
+            cards.append(SkinCard(skin_id, name, badge, preview, animated=animated, parent=self))
+        for idx, card in enumerate(cards):
+            self._skin_cards[card.skin_id] = card
+            card.clicked.connect(self._select_skin)
+            self.skin_grid.addWidget(card, idx // 3, idx % 3)
+        self._select_skin(self._selected_skin if self._selected_skin in self._skin_cards else "")
+
+    def _select_skin(self, skin_id):
+        skin_id = str(skin_id or "")
+        if skin_id not in self._skin_cards:
+            skin_id = ""
+        self._selected_skin = skin_id
+        for sid, card in self._skin_cards.items():
+            card.set_selected(sid == skin_id)
+
+    def _import_skin(self):
+        path, _filter = QFileDialog.getOpenFileName(
+            self,
+            "Импорт скина Mellper",
+            os.path.expanduser("~"),
+            "Изображения и архивы (*.png *.jpg *.jpeg *.webp *.gif *.zip);;Все файлы (*)",
+        )
+        if not path:
+            return
+        try:
+            skins_root = resolve_path("skins")
+            os.makedirs(skins_root, exist_ok=True)
+            base = os.path.splitext(os.path.basename(path))[0]
+            slug = re.sub(r"[^a-zA-Z0-9а-яА-ЯёЁ_-]+", "_", base).strip("_").lower() or "custom_skin"
+            if slug.isascii():
+                skin_id = slug
+            else:
+                skin_id = transliterate(slug) or "custom_skin"
+            skin_id = re.sub(r"[^a-zA-Z0-9_-]+", "_", skin_id).strip("_") or "custom_skin"
+            candidate = skin_id
+            n = 2
+            while os.path.exists(os.path.join(skins_root, candidate)):
+                candidate = f"{skin_id}_{n}"
+                n += 1
+            skin_id = candidate
+            target_dir = os.path.join(skins_root, skin_id)
+            os.makedirs(target_dir, exist_ok=True)
+
+            if path.lower().endswith(".zip"):
+                import zipfile
+                with zipfile.ZipFile(path, "r") as zf:
+                    for member in zf.namelist():
+                        member_path = os.path.abspath(os.path.join(target_dir, member))
+                        if not member_path.startswith(os.path.abspath(target_dir) + os.sep):
+                            continue
+                        if member.endswith("/"):
+                            os.makedirs(member_path, exist_ok=True)
+                        else:
+                            os.makedirs(os.path.dirname(member_path), exist_ok=True)
+                            with zf.open(member) as src, open(member_path, "wb") as dst:
+                                shutil.copyfileobj(src, dst)
+                meta_path = os.path.join(target_dir, "skin.json")
+                if not os.path.isfile(meta_path):
+                    image_files = [
+                        f for f in os.listdir(target_dir)
+                        if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".gif"))
+                    ]
+                    if not image_files:
+                        raise ValueError("В архиве нет изображения скина или skin.json")
+                    file_name = image_files[0]
+                    is_anim = file_name.lower().endswith(".gif")
+                    meta = {
+                        "id": skin_id, "name": base, "type": "animated" if is_anim else "static",
+                        "subtype": "gif" if is_anim else "png", "file": file_name, "preview": file_name,
+                    }
+                    with open(meta_path, "w", encoding="utf-8") as f:
+                        json.dump(meta, f, ensure_ascii=False, indent=2)
+                else:
+                    with open(meta_path, "r", encoding="utf-8") as f:
+                        meta = json.load(f)
+                    meta["id"] = skin_id
+                    meta.setdefault("name", base)
+                    with open(meta_path, "w", encoding="utf-8") as f:
+                        json.dump(meta, f, ensure_ascii=False, indent=2)
+            else:
+                ext = os.path.splitext(path)[1].lower() or ".png"
+                file_name = "sprite" + ext
+                shutil.copyfile(path, os.path.join(target_dir, file_name))
+                is_anim = ext in (".gif",)
+                # Превью: PNG из выбранного изображения (или тот же файл).
+                pix = QPixmap(path)
+                preview_name = "preview.png"
+                if not pix.isNull() and pix.save(os.path.join(target_dir, preview_name), "PNG"):
+                    pass
+                else:
+                    shutil.copyfile(path, os.path.join(target_dir, preview_name))
+                meta = {
+                    "id": skin_id,
+                    "name": base,
+                    "type": "animated" if is_anim else "static",
+                    "subtype": "gif" if is_anim else ext.lstrip("."),
+                    "file": file_name,
+                    "preview": preview_name,
+                    "width": pix.width() if not pix.isNull() else 0,
+                    "height": pix.height() if not pix.isNull() else 0,
+                }
+                with open(os.path.join(target_dir, "skin.json"), "w", encoding="utf-8") as f:
+                    json.dump(meta, f, ensure_ascii=False, indent=2)
+
+            self._selected_skin = skin_id
+            self._populate_skin_gallery()
+            self.skin_status_label.setText(f"Скин «{base}» импортирован в skins/{skin_id}.")
+        except Exception as e:
+            QMessageBox.warning(self, "Импорт скина", f"Не удалось импортировать скин:\n{e}")
+
+    # ---------- Проверка LLM ----------
+    def _current_llm_config(self):
+        cfg = copy.deepcopy(self._original_config)
+        cfg.update({
+            "llm_mode": self.mode_combo.currentData() or "local",
+            "local_url": self.local_url_edit.text().strip() or DEFAULT_LOCAL_URL,
+            "local_model": self.local_model_edit.text().strip() or DEFAULT_LOCAL_MODEL,
+            "cloud_url": self.cloud_url_edit.text().strip(),
+            "cloud_model": self.cloud_model_edit.text().strip(),
+            "cloud_api_key": self.cloud_key_edit.text().strip(),
+            "free_url": self.free_url_edit.text().strip() or DEFAULT_FREE_URL,
+            "free_model": self.free_model_edit.text().strip() or DEFAULT_FREE_MODEL,
+        })
+        try:
+            timeout = float(cfg.get("llm_timeout_sec") or DEFAULT_LOCAL_TIMEOUT_SEC)
+        except (TypeError, ValueError):
+            timeout = DEFAULT_LOCAL_TIMEOUT_SEC
+        cfg["llm_timeout_sec"] = max(5.0, min(timeout, 15.0))
+        return cfg
+
+    def _set_test_result(self, text, state=""):
+        self.test_result_label.setText(text)
+        self.test_result_label.setProperty("state", state)
+        style = self.test_result_label.style()
+        if style is not None:
+            style.unpolish(self.test_result_label)
+            style.polish(self.test_result_label)
+        self.test_result_label.update()
+
+    def _test_connection(self):
+        if self._test_thread is not None and self._test_thread.is_alive():
+            return
+        self.test_button.setEnabled(False)
+        self._set_test_result("Проверяю соединение…", "")
+        cfg = self._current_llm_config()
+        self._test_result = None
+
+        def _worker():
+            try:
+                message = call_llm(
+                    [{"role": "user", "content": "Ответь одним словом: ок"}],
+                    cfg,
+                    tools=None,
+                    temperature=0.0,
+                )
+                content = strip_thinking(message.get("content") or "").strip()
+                self._test_result = (True, content[:160] or "пустой ответ модели")
+            except Exception as e:
+                self._test_result = (False, str(e))
+
+        self._test_thread = threading.Thread(target=_worker, daemon=True)
+        self._test_thread.start()
+        if self._test_timer is not None:
+            try:
+                self._test_timer.stop()
+            except Exception:
+                pass
+        self._test_timer = QTimer(self)
+        self._test_timer.setInterval(120)
+        self._test_timer.timeout.connect(self._poll_test_connection)
+        self._test_timer.start()
+
+    def _poll_test_connection(self):
+        if self._test_result is None:
+            if self._test_thread is not None and not self._test_thread.is_alive():
+                self._test_result = (False, "тест завершился без ответа")
+            else:
+                return
+        if self._test_timer is not None:
+            self._test_timer.stop()
+            self._test_timer = None
+        self.test_button.setEnabled(True)
+        ok, detail = self._test_result
+        self._test_result = None
+        if ok:
+            self._set_test_result(f"Соединение OK · ответ: {detail}", "ok")
+        else:
+            self._set_test_result(f"Ошибка соединения: {truncate_status(detail, 180)}", "error")
+
+    # ---------- Интеграции ----------
+    def _reindex_apps(self):
+        self.reindex_button.setEnabled(False)
+        self.reindex_label.setText("Сканирую приложения…")
+        QApplication.processEvents()
+        try:
+            apps = refresh_installed_apps(force=True)
+            self.reindex_label.setText(f"Готово: найдено {len(apps)} приложений.")
+        except Exception as e:
+            self.reindex_label.setText(f"Ошибка переиндексации: {e}")
+        finally:
+            self.reindex_button.setEnabled(True)
+
+    @staticmethod
+    def _parse_json_dict(text, label):
+        raw = str(text or "").strip()
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw)
+        except Exception as e:
+            raise ValueError(f"{label}: некорректный JSON — {e}")
+        if not isinstance(data, dict):
+            raise ValueError(f"{label}: ожидается JSON-объект вида {{\"имя\": \"значение\"}}")
+        result = {}
+        for k, v in data.items():
+            key = str(k).strip()
+            if key:
+                result[key] = str(v).strip() if not isinstance(v, (int, float)) else str(v)
+        return result
+
+    def accept(self):
+        try:
+            self.values()
+        except ValueError as e:
+            QMessageBox.warning(self, "Проверь настройки", str(e))
+            return
+        if self._test_timer is not None:
+            try:
+                self._test_timer.stop()
+            except Exception:
+                pass
+            self._test_timer = None
+        super().accept()
 
     def eventFilter(self, obj, event):
         """Перетаскивание окна без системной рамки за заголовок."""
@@ -2424,14 +4510,58 @@ class LLMSettingsDialog(QDialog):
         self.note_label.setText(text)
 
     def values(self):
+        phrases = [
+            " ".join(line.split())
+            for line in self.phrases_edit.toPlainText().replace(",", "\n").splitlines()
+            if line.strip()
+        ]
+        # Убираем дубли, сохраняя порядок.
+        unique_phrases = []
+        for phrase in phrases:
+            low = phrase.lower()
+            if low and low not in [p.lower() for p in unique_phrases]:
+                unique_phrases.append(phrase)
+        if not unique_phrases:
+            unique_phrases = ["мелстрой"]
+        wake_phrase = unique_phrases[0].lower()
+        wake_phrases = [p.lower() for p in unique_phrases[1:]]
+
+        telegram_contacts = self._parse_json_dict(self.tg_contacts_edit.toPlainText(), "Telegram-контакты")
+        steam_friends = self._parse_json_dict(self.steam_friends_edit.toPlainText(), "Steam-друзья")
+
+        old_tg = self._original_config.get("telegram") if isinstance(self._original_config.get("telegram"), dict) else {}
+        telegram_cfg = dict(old_tg)
+        telegram_cfg.update({
+            "enabled": bool(self.telegram_enabled_check.isChecked()),
+            "api_id": self.tg_api_id_edit.text().strip(),
+            "api_hash": self.tg_api_hash_edit.text().strip(),
+            "contacts": telegram_contacts,
+        })
+        old_steam = self._original_config.get("steam") if isinstance(self._original_config.get("steam"), dict) else {}
+        steam_cfg = dict(old_steam)
+        steam_cfg.update({
+            "api_key": self.steam_api_key_edit.text().strip(),
+            "friends": steam_friends,
+        })
+        mic_data = self.mic_combo.currentData()
+        try:
+            mic_device = int(mic_data) if mic_data is not None else None
+        except (TypeError, ValueError):
+            mic_device = None
+
         return {
-            "wake_phrase": self.wake_phrase_edit.text().strip() or "мелстрой",
-            "walk_speed": float(self.walk_speed_spin.value()),
-            "video_scale": round(float(self.video_scale_spin.value()), 2),
+            "wake_phrase": wake_phrase,
+            "wake_phrases": wake_phrases,
+            "walk_speed": float(self.speed_slider.value()),
+            "video_scale": round(float(self.scale_slider.value()) / 100.0, 2),
+            "bubble_opacity": round(float(self.opacity_slider.value()) / 100.0, 2),
+            "bottom_offset": int(self.bottom_offset_slider.value()),
+            "skin": self._selected_skin or "",
             "greeting_video": self.greeting_combo.currentData() or DEFAULT_GREETING_VIDEO,
             "greeting_text": self.greeting_text_edit.text().strip() or DEFAULT_GREETING_TEXT,
             "safe_mode": bool(self.safe_mode_check.isChecked()),
             "llm_mode": self.mode_combo.currentData() or "local",
+            "character_preset": self.preset_combo.currentData() or "derzky",
             "local_url": self.local_url_edit.text().strip() or DEFAULT_LOCAL_URL,
             "local_model": self.local_model_edit.text().strip() or DEFAULT_LOCAL_MODEL,
             "cloud_url": self.cloud_url_edit.text().strip(),
@@ -2439,12 +4569,28 @@ class LLMSettingsDialog(QDialog):
             "cloud_api_key": self.cloud_key_edit.text().strip(),
             "free_url": self.free_url_edit.text().strip() or DEFAULT_FREE_URL,
             "free_model": self.free_model_edit.text().strip() or DEFAULT_FREE_MODEL,
+            "mic_device": mic_device,
+            "voice_volume": int(self.volume_slider.value()),
+            "autostart": bool(self.autostart_check.isChecked()),
+            "telegram": telegram_cfg,
+            "steam": steam_cfg,
+            "hotkeys": {
+                "toggle_window": self.hotkey_toggle_edit.text().strip(),
+                "open_settings": self.hotkey_settings_edit.text().strip(),
+            },
         }
 
 
 class BrainSignals(QObject):
     # (путь к видео, текст облачка, максимальная длительность в секундах; 0 = полный мем)
     play_meme = pyqtSignal(str, str, float)
+    # (текст статуса, длительность мс) — короткое облачко без смены видео.
+    show_status = pyqtSignal(str, int)
+    # (x, y, w, h, duration_ms) — неоновая рамка-оверлей для find_on_screen.
+    highlight_region = pyqtSignal(int, int, int, int, int)
+    # Запросы из фоновых потоков (горячие клавиши) в GUI-поток.
+    open_settings_requested = pyqtSignal()
+    toggle_visibility_requested = pyqtSignal()
 
 
 class MellOverlay(QWidget):
@@ -2452,8 +4598,23 @@ class MellOverlay(QWidget):
         super().__init__()
         self.load_configs()
         self.audio = AudioEngine()
+        self.audio.set_volume(self.config.get("voice_volume", 100))
         self.signals = BrainSignals()
         self.signals.play_meme.connect(self.start_video)
+        self.signals.show_status.connect(self.show_status_bubble)
+        self.signals.highlight_region.connect(self.show_highlight_region)
+        self.signals.open_settings_requested.connect(self.open_settings)
+        self.signals.toggle_visibility_requested.connect(self._toggle_visibility)
+        self._highlight_overlay = None
+        self.hotkey_manager = HotkeyManager()
+
+        # Скины персонажа: статичные PNG и зацикленные анимации (WebP/GIF).
+        self.skins = list_skins()
+        self.skins_by_id = {s["id"]: s for s in self.skins}
+        self.skin_movie = None
+        self._loaded_skin_id = None
+        self._skin_scaled_pixmap = QPixmap()
+        self._skin_applied_mirror = False
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
@@ -2484,6 +4645,7 @@ class MellOverlay(QWidget):
         self.layout.setSpacing(2)
 
         self.bubble = SpeechBubble(self)
+        self.bubble.set_opacity(self.config.get("bubble_opacity", 0.94))
         self.bubble.hide()
         self.layout.addWidget(self.bubble, 0, Qt.AlignmentFlag.AlignHCenter)
 
@@ -2551,6 +4713,19 @@ class MellOverlay(QWidget):
         self.idle_timer.timeout.connect(self.check_idle)
         self.idle_timer.start(5000)
 
+        # --- Этап 2: интеграции (Telegram/Steam/OCR) и горячие клавиши ---
+        _RUNTIME["signals"] = self.signals
+        _RUNTIME["overlay"] = self
+        self.telegram_service = TelegramService(
+            lambda: self.config,
+            on_meme=lambda video, text, duration=0.0: self.signals.play_meme.emit(video, text, float(duration)),
+            on_status=lambda text, duration_ms=3500: self.signals.show_status.emit(text, int(duration_ms)),
+        )
+        _RUNTIME["telegram"] = self.telegram_service
+        if self.telegram_service.is_enabled():
+            self.telegram_service.start()
+        self._start_hotkeys()
+
         self.start_idle_loop()
         self.setup_tray()
         threading.Thread(target=self.preload_audio, daemon=True).start()
@@ -2596,11 +4771,57 @@ class MellOverlay(QWidget):
 
     def quit_app(self):
         try:
+            if self.skin_movie is not None:
+                self.skin_movie.stop()
+            if getattr(self, "telegram_service", None) is not None:
+                self.telegram_service.stop()
+            if getattr(self, "hotkey_manager", None) is not None:
+                self.hotkey_manager.stop()
             if getattr(self, "tray_icon", None) is not None:
                 self.tray_icon.hide()
         except Exception:
             pass
         QApplication.quit()
+
+    def _start_hotkeys(self):
+        hotkeys = self.config.get("hotkeys") if isinstance(self.config.get("hotkeys"), dict) else {}
+        actions = {
+            "toggle_window": lambda: self.signals.toggle_visibility_requested.emit(),
+            "open_settings": lambda: self.signals.open_settings_requested.emit(),
+        }
+        try:
+            self.hotkey_manager.start(hotkeys, actions)
+        except Exception as e:
+            print(f"[Горячие клавиши] {e}")
+
+    def _toggle_visibility(self):
+        if self.isVisible():
+            self.hide()
+        else:
+            self.show()
+            self.raise_()
+
+    def show_highlight_region(self, x, y, width, height, duration_ms=3000):
+        """Неоновая рамка поверх найденного OCR-элемента + наведение курсора."""
+        try:
+            old = self._highlight_overlay
+            if old is not None:
+                try:
+                    old.close()
+                except Exception:
+                    pass
+            rect = QRect(int(x), int(y), max(8, int(width)), max(8, int(height)))
+            center = rect.center()
+            try:
+                QCursor.setPos(center.x(), center.y())
+            except Exception:
+                pass
+            overlay = NeonHighlightOverlay(rect, int(duration_ms))
+            self._highlight_overlay = overlay
+            overlay.show()
+            overlay.raise_()
+        except Exception as e:
+            print(f"[Экран] Не удалось показать неоновую рамку: {e}")
 
     def agree_video(self):
         return self.config.get("agree_video") or AGREE_VIDEO
@@ -2670,6 +4891,35 @@ class MellOverlay(QWidget):
             self.config = {}
         self.config.setdefault("idle_timeout_sec", 60)
         self.config.setdefault("chat_duration_sec", 2.5)
+        self.config.setdefault("skin", "")
+        # --- Этап 2: новые поля конфигурации ---
+        self.config.setdefault("wake_phrases", [])
+        self.config.setdefault("bubble_opacity", 0.94)
+        self.config.setdefault("bottom_offset", DEFAULT_BOTTOM_OFFSET)
+        self.config.setdefault("character_preset", "derzky")
+        self.config.setdefault("voice_volume", 100)
+        self.config.setdefault("autostart", False)
+        self.config.setdefault("mic_device", None)
+        if not isinstance(self.config.get("telegram"), dict):
+            self.config["telegram"] = {}
+        tg = self.config["telegram"]
+        tg.setdefault("enabled", False)
+        tg.setdefault("api_id", "")
+        tg.setdefault("api_hash", "")
+        tg.setdefault("contacts", {})
+        if not isinstance(tg.get("contacts"), dict):
+            tg["contacts"] = {}
+        if not isinstance(self.config.get("steam"), dict):
+            self.config["steam"] = {}
+        st = self.config["steam"]
+        st.setdefault("api_key", "")
+        st.setdefault("friends", {})
+        if not isinstance(st.get("friends"), dict):
+            st["friends"] = {}
+        if not isinstance(self.config.get("hotkeys"), dict):
+            self.config["hotkeys"] = {}
+        self.config["hotkeys"].setdefault("toggle_window", "Ctrl+Alt+M")
+        self.config["hotkeys"].setdefault("open_settings", "Ctrl+Alt+S")
 
         if os.path.isfile(memes_path):
             with open(memes_path, "r", encoding="utf-8") as f:
@@ -3001,9 +5251,27 @@ class MellOverlay(QWidget):
             screen = QApplication.primaryScreen()
         return screen.availableGeometry()
 
+    def _bottom_offset(self):
+        try:
+            value = float(self.config.get("bottom_offset", DEFAULT_BOTTOM_OFFSET))
+        except (TypeError, ValueError):
+            value = DEFAULT_BOTTOM_OFFSET
+        return max(0.0, min(150.0, value))
+
+    def _ground_y(self):
+        """Y-координата пола: нижняя граница рабочей области экрана минус отступ."""
+        screen = QApplication.screenAt(self.frameGeometry().center())
+        if screen is None:
+            screen = QApplication.primaryScreen()
+        if screen is not None:
+            bottom = screen.availableGeometry().bottom()
+        else:
+            _left, top, _width, height = self._screen_bounds()
+            bottom = top + height
+        return bottom - self._bottom_offset()
+
     def _ground_top(self):
-        _left, top, _width, height = self._screen_bounds()
-        return top + height
+        return self._ground_y()
 
     def _clamp_x(self, x):
         _gx, _gy, width, _gh = self._window_geometry()
@@ -3017,10 +5285,10 @@ class MellOverlay(QWidget):
         if self.is_dragging or not self.on_ground:
             return
         gx, gy, width, height = self._window_geometry()
-        left, top, screen_w, screen_h = self._screen_bounds()
+        left, top, screen_w, _screen_h = self._screen_bounds()
         max_x = max(left, left + screen_w - int(width))
         target_x = int(round(max(left, min(gx, max_x))))
-        target_y = int(round(top + screen_h - height))
+        target_y = int(round(self._ground_y() - height))
         if int(round(gx)) != target_x or int(round(gy)) != target_y:
             self._move_window_to(target_x, target_y)
 
@@ -3044,14 +5312,15 @@ class MellOverlay(QWidget):
         dt = max(0.0, min(now - self._last_tick, 0.1))
         self._last_tick = now
         self.update_shimeji(dt)
+        self._refresh_skin_orientation()
         self.next_frame()
 
     def update_shimeji(self, dt):
         if self.is_dragging:
             return
         wx, wy, ww, wh = self._window_geometry()
-        left, top, screen_w, screen_h = self._screen_bounds()
-        ground_top = top + screen_h
+        left, top, screen_w, _screen_h = self._screen_bounds()
+        ground_top = self._ground_y()
         min_x = left
         max_x = max(min_x, left + screen_w - int(ww))
         frozen = self._is_frozen()
@@ -3133,6 +5402,126 @@ class MellOverlay(QWidget):
         else:
             self._anchor_to_bottom()
 
+    # ---------- Скины персонажа ----------
+
+    def active_skin(self):
+        skin_id = str(self.config.get("skin") or "")
+        return self.skins_by_id.get(skin_id)
+
+    def _skin_target_height(self):
+        try:
+            scale = float(self.config.get("video_scale", 0.45))
+        except (TypeError, ValueError):
+            scale = 0.45
+        scale = max(0.05, min(scale, 2.0))
+        # Любой скин приводится к единой базовой высоте, затем масштабируется video_scale.
+        return max(1, int(round(BASE_HEIGHT * scale)))
+
+    def _stop_skin_movie(self):
+        movie = self.skin_movie
+        self.skin_movie = None
+        self._loaded_skin_id = None
+        self._skin_scaled_pixmap = QPixmap()
+        self._skin_applied_mirror = False
+        if movie is not None:
+            try:
+                movie.frameChanged.disconnect(self._on_skin_frame)
+            except Exception:
+                pass
+            try:
+                movie.stop()
+            except Exception:
+                pass
+            movie.deleteLater()
+
+    def _load_skin(self, skin):
+        """Загружает выбранный скин: анимированный через QMovie, статичный QPixmap."""
+        if skin is None:
+            self._stop_skin_movie()
+            return False
+        skin_id = skin.get("id")
+        if self._loaded_skin_id == skin_id:
+            if self.skin_movie is not None and self.skin_movie.state() == QMovie.MovieState.Paused:
+                self.skin_movie.setPaused(False)
+            elif self.skin_movie is not None and self.skin_movie.state() == QMovie.MovieState.NotRunning:
+                self.skin_movie.start()
+            return True
+
+        self._stop_skin_movie()
+        self._loaded_skin_id = skin_id
+        skin_type = str(skin.get("type") or "static").lower()
+        if skin_type == "animated":
+            path = skin_asset_path(skin, "file", "anim.webp")
+            movie = QMovie(path)
+            if movie.isValid() and movie.frameCount() != 1:
+                # CacheNone: длинная анимация не должна занимать гигабайты в RAM.
+                movie.setCacheMode(QMovie.CacheMode.CacheNone)
+                movie.frameChanged.connect(self._on_skin_frame)
+                self.skin_movie = movie
+                movie.start()
+                self._on_skin_frame(0)
+                return True
+            movie.deleteLater()
+
+        path = skin_asset_path(skin, "file", "preview.png")
+        pix = QPixmap(path)
+        if pix.isNull():
+            pix = QPixmap(skin_asset_path(skin, "preview", "preview.png"))
+        if pix.isNull():
+            print(f"[Скин] Не удалось загрузить скин {skin_id}: {path}")
+            self._loaded_skin_id = None
+            return False
+        target_h = self._skin_target_height()
+        self._skin_scaled_pixmap = pix.scaledToHeight(
+            target_h, Qt.TransformationMode.SmoothTransformation
+        )
+        self._apply_skin_frame()
+        return True
+
+    def _on_skin_frame(self, _frame_no=0):
+        if self.skin_movie is None:
+            return
+        pix = self.skin_movie.currentPixmap()
+        if pix.isNull():
+            return
+        target_h = self._skin_target_height()
+        if pix.height() != target_h:
+            pix = pix.scaledToHeight(target_h, Qt.TransformationMode.SmoothTransformation)
+        self._skin_scaled_pixmap = pix
+        self._apply_skin_frame()
+
+    def _apply_skin_frame(self):
+        if self.is_playing_reaction or self._skin_scaled_pixmap.isNull():
+            return
+        mirror = self.walk_state == "WALK_LEFT"
+        pix = self._skin_scaled_pixmap
+        if mirror:
+            pix = pix.transformed(QTransform().scale(-1, 1))
+        self.video_label.setPixmap(pix)
+        self._skin_applied_mirror = mirror
+        self.adjustSize()
+        self._anchor_to_bottom()
+
+    def _refresh_skin_orientation(self):
+        if self.is_playing_reaction or self._skin_scaled_pixmap.isNull():
+            return
+        if (self.walk_state == "WALK_LEFT") != self._skin_applied_mirror:
+            self._apply_skin_frame()
+
+    def set_skin(self, skin_id):
+        skin_id = str(skin_id or "")
+        if skin_id and skin_id not in self.skins_by_id:
+            print(f"[Скин] Неизвестный скин: {skin_id}")
+            return
+        self.config["skin"] = skin_id
+        self.save_config()
+        skin = self.skins_by_id.get(skin_id)
+        label = (skin.get("name") if skin else None) or "Классический (видео-мемы)"
+        print(f"[Скин] Выбран: {skin_id or 'classic'} — {label}")
+        if not self.is_playing_reaction:
+            self.start_idle_loop()
+            self.show_status_bubble(f"Скин: {label}", 2600)
+
     def play_greeting(self):
         """Стартовое приветствие при запуске: мем + сообщение в баббле на нижней панели."""
         text = self.greeting_text()
@@ -3176,7 +5565,16 @@ class MellOverlay(QWidget):
         self.bubble.hide()
         if self.cap:
             self.cap.release()
-        self.cap = cv2.VideoCapture(resolve_path(self.memes["idle_loop_video"]))
+            self.cap = None
+        skin = self.active_skin()
+        if skin is not None:
+            if self._load_skin(skin):
+                self._apply_skin_frame()
+            else:
+                self.cap = cv2.VideoCapture(resolve_path(self.memes["idle_loop_video"]))
+        else:
+            self._stop_skin_movie()
+            self.cap = cv2.VideoCapture(resolve_path(self.memes["idle_loop_video"]))
         self.adjustSize()
         self._anchor_to_bottom()
         # После реакции/сна снова выходим гулять (через пару секунд).
@@ -3228,6 +5626,9 @@ class MellOverlay(QWidget):
         if duration is not None:
             self.reaction_max_duration = duration
             self.reaction_deadline = time.time() + duration
+
+        if self.skin_movie is not None:
+            self.skin_movie.setPaused(True)
 
         if self.cap:
             self.cap.release()
@@ -3313,8 +5714,12 @@ class MellOverlay(QWidget):
                 )
             elif result.get("ok"):
                 # Успешное действие → «Хорошо, братишка!» + короткий статус в облачке.
-                status = decision.get("text") or result.get("message") or "Готово, братишка!"
-                self.signals.play_meme.emit(self.agree_video(), truncate_status(status), 0.0)
+                if tool == "schedule_telegram_message":
+                    # Навык 1: Мэлл сразу отвечает мемом 08.mp4 «Хорошо, братишка!».
+                    self.signals.play_meme.emit("videos/08.mp4", "Хорошо, братишка!", 0.0)
+                else:
+                    status = decision.get("text") or result.get("message") or "Готово, братишка!"
+                    self.signals.play_meme.emit(self.agree_video(), truncate_status(status), 0.0)
             else:
                 # Безопасная, но не выполненная команда → фоллбэк-мем с причиной.
                 reply = f"Не вышло: {result.get('message') or 'что-то пошло не так'}"
@@ -3349,7 +5754,11 @@ class MellOverlay(QWidget):
                 time.sleep(0.3)
                 continue
 
-            recording = sd.rec(int(chunk_sec * fs), samplerate=fs, channels=1, dtype="int16")
+            mic_device = self.config.get("mic_device")
+            try:
+                recording = sd.rec(int(chunk_sec * fs), samplerate=fs, channels=1, dtype="int16", device=mic_device)
+            except Exception:
+                recording = sd.rec(int(chunk_sec * fs), samplerate=fs, channels=1, dtype="int16")
             sd.wait()
 
             if np.max(np.abs(recording)) < 600:
@@ -3449,6 +5858,28 @@ class MellOverlay(QWidget):
         llm_settings_act = QAction("Настроить URL и модель…", self)
         llm_settings_act.triggered.connect(self.open_llm_settings)
         mode_menu.addAction(llm_settings_act)
+
+        menu.addSeparator()
+        skin_menu = QMenu("Скин персонажа", menu)
+        style_menu(skin_menu, checkable=True)
+        menu.addMenu(skin_menu)
+        skin_group = QActionGroup(self)
+        skin_group.setExclusive(True)
+        current_skin = str(self.config.get("skin") or "")
+        skin_entries = [("", "Классический (видео-мемы)")]
+        for skin in self.skins:
+            skin_id = skin.get("id") or ""
+            name = skin.get("name") or skin_id
+            if str(skin.get("type") or "").lower() == "animated":
+                name = f"{name}  ·  анимация"
+            skin_entries.append((skin_id, name))
+        for skin_id, label in skin_entries:
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setChecked(skin_id == current_skin)
+            action.triggered.connect(lambda checked=False, sid=skin_id: self.set_skin(sid))
+            skin_group.addAction(action)
+            skin_menu.addAction(action)
 
         menu.addSeparator()
         quit_act = QAction("Закрыть", self)
@@ -3590,23 +6021,70 @@ class MellOverlay(QWidget):
             self._last_tick = time.monotonic()
             self._schedule_next_state(first=True)
         if accepted and values:
+            old_skin = str(self.config.get("skin") or "")
+            old_scale = self.config.get("video_scale")
+            old_autostart = bool(self.config.get("autostart", False))
             self.config.update(values)
             self.save_config()
             mode = resolve_llm_backend(self.config)
             print(
                 f"Настройки сохранены: walk_speed={self.config.get('walk_speed')}, "
                 f"video_scale={self.config.get('video_scale')}, "
+                f"bubble_opacity={self.config.get('bubble_opacity')}, "
+                f"skin={self.config.get('skin') or 'classic'}, "
                 f"greeting_video={self.config.get('greeting_video')}, "
                 f"safe_mode={self.config.get('safe_mode')}, "
-                f"llm_mode={self.config.get('llm_mode')}"
+                f"llm_mode={self.config.get('llm_mode')}, "
+                f"preset={self.config.get('character_preset')}"
             )
+            # Применяем новые настройки к живым компонентам.
+            self.audio.set_volume(self.config.get("voice_volume", 100))
+            self.bubble.set_opacity(self.config.get("bubble_opacity", 0.94))
+            if bool(self.config.get("autostart", False)) != old_autostart:
+                ok_auto, msg_auto = apply_autostart(bool(self.config.get("autostart", False)))
+                if not ok_auto:
+                    print(f"[Автозапуск] {msg_auto}")
+            # Подхватываем импортированные в диалоге скины.
+            self.skins = list_skins()
+            self.skins_by_id = {s["id"]: s for s in self.skins}
+            # Перезапускаем Telegram-клиент и горячие клавиши под новый конфиг.
+            try:
+                if self.telegram_service.is_enabled():
+                    self.telegram_service.reload()
+                else:
+                    self.telegram_service.stop()
+            except Exception as e:
+                print(f"[Telegram] Не удалось перезапустить сервис: {e}")
+            try:
+                self._start_hotkeys()
+            except Exception as e:
+                print(f"[Горячие клавиши] {e}")
+            skin_changed = (
+                str(self.config.get("skin") or "") != old_skin
+                or self.config.get("video_scale") != old_scale
+            )
+            if skin_changed:
+                self._stop_skin_movie()
+                if not self.is_playing_reaction:
+                    self.start_idle_loop()
             self.show_status_bubble(
                 "Настройки сохранены. "
                 f"Режим LLM: {LLM_MODE_LABELS.get(mode, mode)}"
             )
 
 
-if __name__ == "__main__":
+def main():
+    """Точка входа Mellper.
+
+    Создаёт пустые videos/ и skins/ рядом с приложением, если медиапака нет,
+    чтобы программа запускалась и не падала молча без видео/скинов.
+    """
+    for folder in ("videos", "skins"):
+        try:
+            os.makedirs(os.path.join(BASE_DIR, folder), exist_ok=True)
+        except Exception as e:
+            print(f"[Старт] Не удалось создать папку {folder}/: {e}")
+
     # Сканируем установленные приложения при старте (.desktop / .lnk / .app),
     # чтобы open_app умел запускать любую программу без правок словаря.
     refresh_installed_apps()
@@ -3614,7 +6092,26 @@ if __name__ == "__main__":
     app.setWindowIcon(make_tray_icon())
     window = MellOverlay()
     window.show()
-    sys.exit(app.exec())
+    return app.exec()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as e:
+        traceback.print_exc()
+        try:
+            app = QApplication.instance() or QApplication(sys.argv)
+            QMessageBox.critical(
+                None,
+                "Mellper — ошибка запуска",
+                f"Не удалось запустить Mellper:\n\n{type(e).__name__}: {e}\n\n"
+                "Проверьте, что рядом с приложением есть папки videos/ и skins/ "
+                "и установлены все зависимости.",
+            )
+        except Exception:
+            print(f"Критическая ошибка Mellper: {e}")
+        sys.exit(1)
 
 
 

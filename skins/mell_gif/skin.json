@@ -1,0 +1,14 @@
+{
+  "id": "mell_gif",
+  "name": "Мэлл (анимация)",
+  "type": "animated",
+  "subtype": "gif",
+  "file": "anim.webp",
+  "preview": "preview.png",
+  "source": "raw_skins/mell_anim_gif.gif",
+  "width": 744,
+  "height": 658,
+  "fps": 24,
+  "frames": 1278,
+  "loop": true
+}

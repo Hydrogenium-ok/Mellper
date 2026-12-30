@@ -1,0 +1,11 @@
+{
+  "id": "schoolboy",
+  "name": "Школьник",
+  "type": "static",
+  "subtype": "png",
+  "file": "sprite.png",
+  "preview": "preview.png",
+  "source": "raw_skins/schoolboy.png",
+  "width": 400,
+  "height": 459
+}

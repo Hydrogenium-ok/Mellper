@@ -4,6 +4,7 @@
   "similarity_threshold": 0.28,
   "video_scale": 0.2,
   "walk_speed": 80.0,
+  "bottom_offset": 48,
   "safe_mode": false,
   "greeting_video": "videos/25.mp4",
   "greeting_text": "Большущий вам приветик! Суета на месте, я на связи",
@@ -19,5 +20,29 @@
   "chat_duration_sec": 2.5,
   "search_url": "https://www.google.com/search?q={query}",
   "agree_video": "videos/08.mp4",
-  "deny_video": "videos/05.mp4"
+  "deny_video": "videos/05.mp4",
+  "wake_phrases": [],
+  "bubble_opacity": 0.94,
+  "character_preset": "derzky",
+  "voice_volume": 100,
+  "autostart": false,
+  "mic_device": null,
+  "telegram": {
+    "enabled": false,
+    "api_id": "",
+    "api_hash": "",
+    "contacts": {
+      "сестра": "@username"
+    }
+  },
+  "steam": {
+    "api_key": "",
+    "friends": {
+      "ishachok": "76561198000000000"
+    }
+  },
+  "hotkeys": {
+    "toggle_window": "Ctrl+Alt+M",
+    "open_settings": "Ctrl+Alt+S"
+  }
 }
